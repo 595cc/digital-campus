@@ -1,0 +1,467 @@
+import * as THREE from 'three';
+import data from '../../_ref/buildings-v2.json';
+// 逐栋屋顶真实颜色：tools/sample-roof-colors.ps1 从卫星影像采样
+import roofColors from '../../_ref/building-colors.json';
+import { COLORS } from '../core/Config.js';
+import { Library } from './Library.js';
+import { Wenyuan } from './Wenyuan.js';
+import { Duxing } from './Duxing.js';
+import { Zhizhi } from './Zhizhi.js';
+import { Mingde } from './Mingde.js';
+import { Dalitang } from './Dalitang.js';
+import { Xinnian } from './Xinnian.js';
+import { Limei } from './Limei.js';
+import { Tiyu } from './Tiyu.js';
+import { Chuangxin } from './Chuangxin.js';
+import { YouthApartment } from './YouthApartment.js';
+import { Canteen1 } from './Canteen1.js';
+import { Canteen2 } from './Canteen2.js';
+import { Canteen3 } from './Canteen3.js';
+import { Technician } from './Technician.js';
+import { Dormitory } from './Dormitory.js';
+import { TrainingCenter } from './TrainingCenter.js';
+import { createMassing } from './Massing.js';
+import { mergeStatic } from './mergeStatic.js';
+
+const ROOF_COLOR_BY_ID = new Map(roofColors.map((c) => [c.id, c.hex]));
+
+// 致知楼为「日」字形双院落建筑群，由下列 7 栋体块共同组成，统一交给 Zhizhi 建模
+const ZHIZHI_IDS = new Set(['U06', 'U07', 'U08', 'U09', 'U10', 'U11', 'U12']);
+
+// 学生宿舍（D01/D02 为技师学院，由 Technician 处理）
+const DORM_IDS = new Set(
+  data.buildings
+    .filter((b) => b.kind === 'dormitory' && b.id !== 'D01' && b.id !== 'D02')
+    .map((b) => b.id)
+);
+
+// A1–A5、G1–G3 板楼与琴房均沿用宿舍的板楼标准建模
+const BAR_IDS = new Set([...DORM_IDS, 'C03', 'C04', 'C05', 'C06', 'C08', 'C09', 'C11', 'U03', 'U04']);
+// 琴房与 A 区板楼不做阳台，只做规则窗洞
+const NO_BALCONY = new Set(['C03', 'C04', 'C05', 'C06', 'U03', 'U04']);
+
+// 按 buildings-v2.json 的裁剪后轮廓生成白模建筑，并绘制校园边界
+export class Campus {
+  constructor(scene) {
+    this.scene = scene;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+
+    this.addBoundaryFill();
+    this.addBuildings();
+    this.addBoundaryLine();
+    this.mergeStaticMeshes();
+
+    this.bounds = this.computeBounds();
+  }
+
+  // 性能：把「同材质 + 同建筑」的静态网格合并，draw call 由万级降到百级；
+  // 合并后重建拾取列表，userData 仍指向原建筑，点击信息不变
+  mergeStaticMeshes() {
+    mergeStatic(this.group);
+    this.meshes = [];
+    this.group.traverse((object) => {
+      if (!object.isMesh && !object.isInstancedMesh) return;
+      if (object.userData && object.userData.id) this.meshes.push(object);
+    });
+  }
+
+  addBuildings() {
+    this.materials = new Map();
+    this.meshes = [];
+    this.roofMaterials = new Map();
+    this.parapetMaterials = new Map();
+    this.equipmentMaterial = new THREE.MeshStandardMaterial({ color: 0x8f969a, roughness: 1 });
+    this.floorLineMaterial = new THREE.LineBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.22,
+    });
+
+    for (const building of data.buildings) {
+      // 致知楼群：7 栋体块一次性交给专用类，避免逐栋重复建模
+      if (ZHIZHI_IDS.has(building.id)) {
+        if (!this.zhizhi) {
+          this.zhizhi = new Zhizhi(data.buildings.filter((b) => ZHIZHI_IDS.has(b.id)));
+          this.group.add(this.zhizhi.group);
+          this.meshes.push(...this.zhizhi.meshes);
+        }
+        continue;
+      }
+
+      // 已按实景照片细化的楼栋，用专用模型替换白模
+      if (building.id === 'U14') {
+        const library = new Library(building);
+        this.group.add(library.group);
+        this.meshes.push(...library.meshes);
+        continue;
+      }
+
+      if (building.id === 'U15') {
+        const wenyuan = new Wenyuan(building);
+        this.group.add(wenyuan.group);
+        this.meshes.push(...wenyuan.meshes);
+        continue;
+      }
+
+      if (building.id === 'U13') {
+        const duxing = new Duxing(building);
+        this.group.add(duxing.group);
+        this.meshes.push(...duxing.meshes);
+        continue;
+      }
+
+      if (building.id === 'U16') {
+        const mingde = new Mingde(building);
+        this.group.add(mingde.group);
+        this.meshes.push(...mingde.meshes);
+        continue;
+      }
+
+      if (building.id === 'C01') {
+        const dalitang = new Dalitang(building);
+        this.group.add(dalitang.group);
+        this.meshes.push(...dalitang.meshes);
+        continue;
+      }
+
+      if (building.id === 'C02') {
+        const xinnian = new Xinnian(building);
+        this.group.add(xinnian.group);
+        this.meshes.push(...xinnian.meshes);
+        continue;
+      }
+
+      if (building.id === 'U02') {
+        const limei = new Limei(building);
+        this.group.add(limei.group);
+        this.meshes.push(...limei.meshes);
+        continue;
+      }
+
+      if (building.id === 'U01') {
+        const tiyu = new Tiyu(building);
+        this.group.add(tiyu.group);
+        this.meshes.push(...tiyu.meshes);
+        continue;
+      }
+
+      if (building.id === 'C07') {
+        const chuangxin = new Chuangxin(building);
+        this.group.add(chuangxin.group);
+        this.meshes.push(...chuangxin.meshes);
+        continue;
+      }
+
+      if (building.id === 'C12') {
+        const youth = new YouthApartment(building);
+        this.group.add(youth.group);
+        this.meshes.push(...youth.meshes);
+        continue;
+      }
+
+      if (building.id === 'C20') {
+        const canteen1 = new Canteen1(building);
+        this.group.add(canteen1.group);
+        this.meshes.push(...canteen1.meshes);
+        continue;
+      }
+
+      if (building.id === 'C10') {
+        const canteen2 = new Canteen2(building);
+        this.group.add(canteen2.group);
+        this.meshes.push(...canteen2.meshes);
+        continue;
+      }
+
+      if (building.id === 'U17') {
+        const canteen3 = new Canteen3(building);
+        this.group.add(canteen3.group);
+        this.meshes.push(...canteen3.meshes);
+        continue;
+      }
+
+      // 技师学院两栋（D01/D02）一次性建模，避免逐栋重复
+      if (building.id === 'D01') {
+        const tech = new Technician(data.buildings.filter((b) => b.id === 'D01' || b.id === 'D02'));
+        this.group.add(tech.group);
+        this.meshes.push(...tech.meshes);
+        continue;
+      }
+
+      if (building.id === 'D02') continue;
+
+      // 学生宿舍 + A/G 区板楼 + 琴房：一次性交给 Dormitory 统一细化
+      if (BAR_IDS.has(building.id)) {
+        if (!this.dormitory) {
+          this.dormitory = new Dormitory(
+            data.buildings.filter((b) => BAR_IDS.has(b.id)),
+            { noBalcony: NO_BALCONY }
+          );
+          this.group.add(this.dormitory.group);
+          this.meshes.push(...this.dormitory.meshes);
+        }
+        continue;
+      }
+
+      // 培训中心（U05）：九边形大平面 + 缓坡屋面 + 南侧两层柱廊
+      if (building.id === 'U05') {
+        const training = new TrainingCenter(building);
+        this.group.add(training.group);
+        this.meshes.push(...training.meshes);
+        continue;
+      }
+
+      const height = building.height || building.floors * 3.3;
+      const floors = building.floors || Math.max(1, Math.round(height / 3.3));
+      const color = COLORS.buildings[building.kind] ?? COLORS.buildings.custom;
+
+      // 已按实景照片 / 卫星影像细化体量的楼栋
+      const detailed = createMassing(building, {
+        wall: this.wallMaterial(color),
+        roof: this.roofMaterial(building),
+        parapet: this.parapetMaterial(color),
+        line: this.floorLineMaterial,
+      });
+      if (detailed) {
+        this.group.add(detailed.group);
+        this.meshes.push(...detailed.meshes);
+        continue;
+      }
+
+      const wallMaterial = this.wallMaterial(color);
+
+      for (const part of building.parts || []) {
+        const [outer, ...holes] = part;
+        const shape = new THREE.Shape();
+        outer.forEach(([x, z], index) => {
+          // Shape 平面为 XY，旋转后 y -> 世界 z（取反以保持 z 向南为正）
+          if (index === 0) shape.moveTo(x, -z);
+          else shape.lineTo(x, -z);
+        });
+        shape.closePath();
+
+        for (const hole of holes) {
+          const path = new THREE.Path();
+          hole.forEach(([x, z], index) => {
+            if (index === 0) path.moveTo(x, -z);
+            else path.lineTo(x, -z);
+          });
+          path.closePath();
+          shape.holes.push(path);
+        }
+
+        const geometry = new THREE.ExtrudeGeometry(shape, {
+          depth: height,
+          bevelEnabled: false,
+        });
+        // 令拉伸方向由 +Z 变为 +Y，建筑底部落在 y=0
+        geometry.rotateX(-Math.PI / 2);
+
+        // 屋顶（封盖面 materialIndex 0）用卫星采样色，立面（侧面 materialIndex 1）用墙色
+        const mesh = new THREE.Mesh(geometry, [this.roofMaterial(building), wallMaterial]);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData = building;
+        this.group.add(mesh);
+        this.meshes.push(mesh);
+
+        this.addParapet(shape, color, height);
+        this.addFloorLines(outer, height, floors);
+      }
+
+      this.addRoofEquipment(building, height);
+    }
+  }
+
+  // 白模墙色：按用途类型共用材质
+  wallMaterial(color) {
+    if (!this.materials.has(color)) {
+      this.materials.set(
+        color,
+        new THREE.MeshStandardMaterial({
+          color,
+          roughness: 0.88,
+          metalness: 0,
+        })
+      );
+    }
+    return this.materials.get(color);
+  }
+
+  // 屋顶女儿墙压顶 / 台基等略深的同色材质
+  parapetMaterial(color) {
+    const key = `p${color}`;
+    if (!this.parapetMaterials.has(key)) {
+      const c = new THREE.Color(color).multiplyScalar(0.82);
+      this.parapetMaterials.set(
+        key,
+        new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 })
+      );
+    }
+    return this.parapetMaterials.get(key);
+  }
+
+  // 逐栋屋顶颜色：卫星影像采样结果，缺省退回中性灰
+  roofMaterial(building) {
+    const hex = ROOF_COLOR_BY_ID.get(building.id) || '#8f969a';
+    if (!this.roofMaterials.has(hex)) {
+      this.roofMaterials.set(
+        hex,
+        new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, metalness: 0.04 })
+      );
+    }
+    return this.roofMaterials.get(hex);
+  }
+
+  // 屋顶女儿墙：顶部一圈略深的压顶带
+  addParapet(shape, color, height) {
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.6, bevelEnabled: false });
+    geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, this.parapetMaterial(color));
+    mesh.position.y = height;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  // 楼层腰线：每层一圈浅色细线，补足尺度感
+  addFloorLines(outer, height, floors) {
+    for (let f = 1; f < floors; f++) {
+      const y = (height / floors) * f;
+      const points = outer.map(([x, z]) => new THREE.Vector3(x, y, z));
+      points.push(points[0].clone());
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(points),
+        this.floorLineMaterial
+      );
+      this.group.add(line);
+    }
+  }
+
+  // 屋顶设备：按面积在屋顶放 1–3 个小体块
+  addRoofEquipment(building, height) {
+    const outer = building.polygon;
+    if (!outer || outer.length < 3) return;
+    const area = Math.abs(polygonArea(outer));
+    if (area < 600) return;
+
+    const count = area > 2500 ? 3 : area > 1200 ? 2 : 1;
+    const [minX, maxX, minZ, maxZ] = polygonBounds(outer);
+    const width = maxX - minX;
+    const depth = maxZ - minZ;
+    let seed = 0;
+    for (const ch of building.id) seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+
+    const roofY = height + 0.6;
+    for (let i = 0; i < count; i++) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const x = minX + width * (0.2 + rand() * 0.6);
+        const z = minZ + depth * (0.2 + rand() * 0.6);
+        if (!pointInPolygon(x, z, outer) || edgeDistance(x, z, outer) < 5) continue;
+
+        const w = 3 + rand() * 2.5;
+        const d = 3 + rand() * 2.5;
+        const h = 2 + rand() * 1.2;
+        const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.equipmentMaterial);
+        box.position.set(x, roofY + h / 2, z);
+        box.rotation.y = rand() * Math.PI;
+        box.castShadow = true;
+        box.receiveShadow = true;
+        this.group.add(box);
+        break;
+      }
+    }
+  }
+
+  addBoundaryFill() {
+    const shape = new THREE.Shape();
+    data.meta.boundary_m.forEach(([x, z], index) => {
+      if (index === 0) shape.moveTo(x, -z);
+      else shape.lineTo(x, -z);
+    });
+    shape.closePath();
+
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({ color: COLORS.campusGround, roughness: 1 })
+    );
+    mesh.position.y = 0.15;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  addBoundaryLine() {
+    const points = data.meta.boundary_m.map(
+      ([x, z]) => new THREE.Vector3(x, 0.4, z)
+    );
+    points.push(points[0].clone());
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const line = new THREE.Line(
+      geometry,
+      new THREE.LineBasicMaterial({ color: COLORS.boundary })
+    );
+    this.group.add(line);
+  }
+
+  computeBounds() {
+    const box = new THREE.Box3();
+    for (const [x, z] of data.meta.boundary_m) {
+      box.expandByPoint(new THREE.Vector3(x, 0, z));
+    }
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    center.y = 0;
+    return {
+      center,
+      distance: Math.max(size.x, size.z) * 1.18,
+    };
+  }
+}
+
+function polygonArea(poly) {
+  let area = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, z1] = poly[i];
+    const [x2, z2] = poly[(i + 1) % poly.length];
+    area += x1 * z2 - x2 * z1;
+  }
+  return area / 2;
+}
+
+function polygonBounds(poly) {
+  const xs = poly.map((p) => p[0]);
+  const zs = poly.map((p) => p[1]);
+  return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+}
+
+function pointInPolygon(x, z, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i];
+    const [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function edgeDistance(x, z, poly) {
+  let min = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, az] = poly[i];
+    const [bx, bz] = poly[(i + 1) % poly.length];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len2 = dx * dx + dz * dz || 1;
+    let t = ((x - ax) * dx + (z - az) * dz) / len2;
+    t = Math.max(0, Math.min(1, t));
+    min = Math.min(min, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+  }
+  return min;
+}

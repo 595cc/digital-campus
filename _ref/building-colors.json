@@ -1,0 +1,267 @@
+[
+    {
+        "id":  "C01",
+        "kind":  "custom",
+        "hex":  "#9A8A80"
+    },
+    {
+        "id":  "C02",
+        "kind":  "custom",
+        "hex":  "#BEBAB3"
+    },
+    {
+        "id":  "C03",
+        "kind":  "custom",
+        "hex":  "#686763"
+    },
+    {
+        "id":  "C04",
+        "kind":  "custom",
+        "hex":  "#877F78"
+    },
+    {
+        "id":  "C05",
+        "kind":  "custom",
+        "hex":  "#8A8179"
+    },
+    {
+        "id":  "C06",
+        "kind":  "custom",
+        "hex":  "#8D847A"
+    },
+    {
+        "id":  "C07",
+        "kind":  "custom",
+        "hex":  "#4A4F55"
+    },
+    {
+        "id":  "C08",
+        "kind":  "custom",
+        "hex":  "#A49E99"
+    },
+    {
+        "id":  "C09",
+        "kind":  "custom",
+        "hex":  "#A19990"
+    },
+    {
+        "id":  "C10",
+        "kind":  "custom",
+        "hex":  "#B6BBBE"
+    },
+    {
+        "id":  "C11",
+        "kind":  "custom",
+        "hex":  "#9F9690"
+    },
+    {
+        "id":  "C12",
+        "kind":  "custom",
+        "hex":  "#464B4F"
+    },
+    {
+        "id":  "D01",
+        "kind":  "dormitory",
+        "hex":  "#56585A"
+    },
+    {
+        "id":  "D02",
+        "kind":  "dormitory",
+        "hex":  "#505355"
+    },
+    {
+        "id":  "D03",
+        "kind":  "dormitory",
+        "hex":  "#86807B"
+    },
+    {
+        "id":  "D04",
+        "kind":  "dormitory",
+        "hex":  "#5C5F55"
+    },
+    {
+        "id":  "D05",
+        "kind":  "dormitory",
+        "hex":  "#7E786E"
+    },
+    {
+        "id":  "D06",
+        "kind":  "dormitory",
+        "hex":  "#56585C"
+    },
+    {
+        "id":  "D07",
+        "kind":  "dormitory",
+        "hex":  "#535452"
+    },
+    {
+        "id":  "D08",
+        "kind":  "dormitory",
+        "hex":  "#908980"
+    },
+    {
+        "id":  "D09",
+        "kind":  "dormitory",
+        "hex":  "#978F86"
+    },
+    {
+        "id":  "D10",
+        "kind":  "dormitory",
+        "hex":  "#948D84"
+    },
+    {
+        "id":  "D11",
+        "kind":  "dormitory",
+        "hex":  "#A6A09B"
+    },
+    {
+        "id":  "D12",
+        "kind":  "dormitory",
+        "hex":  "#A19A92"
+    },
+    {
+        "id":  "D13",
+        "kind":  "dormitory",
+        "hex":  "#8B867E"
+    },
+    {
+        "id":  "D14",
+        "kind":  "dormitory",
+        "hex":  "#8C8481"
+    },
+    {
+        "id":  "D15",
+        "kind":  "dormitory",
+        "hex":  "#847B72"
+    },
+    {
+        "id":  "D16",
+        "kind":  "dormitory",
+        "hex":  "#857E78"
+    },
+    {
+        "id":  "D17",
+        "kind":  "dormitory",
+        "hex":  "#9D958B"
+    },
+    {
+        "id":  "D18",
+        "kind":  "dormitory",
+        "hex":  "#8B867D"
+    },
+    {
+        "id":  "D19",
+        "kind":  "dormitory",
+        "hex":  "#6F6A63"
+    },
+    {
+        "id":  "D20",
+        "kind":  "dormitory",
+        "hex":  "#736A61"
+    },
+    {
+        "id":  "D21",
+        "kind":  "dormitory",
+        "hex":  "#776C62"
+    },
+    {
+        "id":  "D22",
+        "kind":  "dormitory",
+        "hex":  "#6A6864"
+    },
+    {
+        "id":  "D23",
+        "kind":  "dormitory",
+        "hex":  "#7B6E63"
+    },
+    {
+        "id":  "U01",
+        "kind":  "university",
+        "hex":  "#D4C9C7"
+    },
+    {
+        "id":  "U02",
+        "kind":  "university",
+        "hex":  "#575555"
+    },
+    {
+        "id":  "U03",
+        "kind":  "university",
+        "hex":  "#424443"
+    },
+    {
+        "id":  "U04",
+        "kind":  "university",
+        "hex":  "#353A39"
+    },
+    {
+        "id":  "U05",
+        "kind":  "university",
+        "hex":  "#4D4D4E"
+    },
+    {
+        "id":  "U06",
+        "kind":  "university",
+        "hex":  "#5A5B5A"
+    },
+    {
+        "id":  "U07",
+        "kind":  "university",
+        "hex":  "#555756"
+    },
+    {
+        "id":  "U08",
+        "kind":  "university",
+        "hex":  "#797878"
+    },
+    {
+        "id":  "U09",
+        "kind":  "university",
+        "hex":  "#E3DFD6"
+    },
+    {
+        "id":  "U10",
+        "kind":  "university",
+        "hex":  "#DAD0C4"
+    },
+    {
+        "id":  "U11",
+        "kind":  "university",
+        "hex":  "#E1DDD2"
+    },
+    {
+        "id":  "U12",
+        "kind":  "university",
+        "hex":  "#E1DCD1"
+    },
+    {
+        "id":  "U13",
+        "kind":  "university",
+        "hex":  "#555657"
+    },
+    {
+        "id":  "U14",
+        "kind":  "university",
+        "hex":  "#8F918F"
+    },
+    {
+        "id":  "U15",
+        "kind":  "university",
+        "hex":  "#595A5A"
+    },
+    {
+        "id":  "U16",
+        "kind":  "university",
+        "hex":  "#556057"
+    },
+    {
+        "id":  "U17",
+        "kind":  "university",
+        "hex":  "#D8DADB"
+    },
+    {
+        "id":  "C20",
+        "kind":  "custom",
+        "hex":  "#CCCCCC"
+    }
+]

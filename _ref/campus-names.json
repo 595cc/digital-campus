@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "source": "九江职业大学(濂溪区)新生报道校内行车导航图 / 校园地图",
+    "status": "proposal",
+    "note": "first-pass naming; high=可确认，medium=形状与位置吻合，low/unknown=需人工确认",
+    "axis": "x=东, z=南, 原点=旧田径场中心"
+  },
+  "scenes": [
+    { "id": "track-T1", "type": "track", "name": "体育场", "xy": [132.78, -93.65], "confidence": "high" },
+    { "id": "water-1", "type": "water", "name": "镜湖", "xy": [38, -385], "confidence": "high", "evidence": "平面图图书馆旁水面，与现状弧形图书馆相邻" },
+    { "id": "water-2", "type": "water", "name": "明珠湖", "xy": [171, 31], "confidence": "high", "evidence": "平面图田径场与体育馆之间的水面" },
+    { "id": "court-tennis-1", "type": "court", "name": "网球场", "xy": [455, -97], "confidence": "medium" },
+    { "id": "court-bb-1", "type": "court", "name": "篮球场（东区）", "xy": [435, -196], "confidence": "medium" },
+    { "id": "court-bb-2", "type": "court", "name": "篮球场（宿舍区）", "xy": [353, 301], "confidence": "medium" },
+    { "id": "court-bb-3", "type": "court", "name": "篮球场（建工实训基地）", "xy": [-85, -282], "confidence": "medium" }
+  ],
+  "buildings": [
+    { "id": "U14", "name": "图书馆", "confidence": "high", "evidence": "弧形体量，紧邻镜湖，与官网图书馆照片形态一致" },
+    { "id": "C20", "name": "一食堂", "confidence": "medium", "evidence": "位于宿舍区网格内部，平面图一食堂在 A/B 宿舍之间" },
+    { "id": "U01", "name": "体育馆", "confidence": "medium", "evidence": "明珠湖南侧大体量、白色坡屋面" },
+    { "id": "U17", "name": "三食堂", "confidence": "low", "evidence": "D 区宿舍南侧，需核对" },
+    { "id": "D01", "name": "技师学院", "confidence": "low", "evidence": "校园南端大体量，平面图技师学院靠近南门" },
+    { "id": "D02", "name": "青年教工公寓", "confidence": "low", "evidence": "紧邻技师学院" },
+    { "id": "D19", "name": "D1 宿舍", "confidence": "low" },
+    { "id": "D20", "name": "D2 宿舍", "confidence": "low" },
+    { "id": "D21", "name": "D3 宿舍", "confidence": "low" },
+    { "id": "D22", "name": "D4 宿舍", "confidence": "low" },
+    { "id": "D23", "name": "D5 宿舍", "confidence": "low" }
+  ],
+  "clusters": [
+    { "name": "A 区宿舍（8 栋）", "ids": ["D03", "D04", "D07", "D10", "D11", "D12", "D13", "D14"], "confidence": "medium", "note": "西侧一列，平面图 A1-A8，单栋编号待确认" },
+    { "name": "B 区宿舍（8 栋）", "ids": ["D05", "D06", "D08", "D09", "D15", "D16", "D17", "D18"], "confidence": "medium", "note": "东侧一列，平面图 B1-B8，单栋编号待确认" }
+  ],
+  "unresolved": [
+    { "ids": ["U02", "U03", "U04", "U05", "U06", "U07", "U08", "U09", "U10", "U11", "U12", "U13", "U15", "U16"], "note": "教学/实训/培训类楼栋，平面图为手绘示意，比例不一致，需逐栋确认" },
+    { "ids": ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "C09", "C10", "C11", "C12", "C13"], "note": "服务类建筑（食堂/琴房/立美楼/茗传楼/快递中心/大礼堂/职工之家等）需逐栋确认" }
+  ]
+}

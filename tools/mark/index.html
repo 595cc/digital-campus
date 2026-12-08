@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>校园边界标注 · 九江职业大学</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; font-family: system-ui, 'Microsoft YaHei', sans-serif; }
+  canvas { display: block; cursor: crosshair; }
+  .bar { position: fixed; z-index: 10; background: rgba(13,17,23,.92); border: 1px solid #2a3441; border-radius: 10px; backdrop-filter: blur(8px); }
+  #tools { top: 14px; left: 14px; padding: 8px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100vw - 28px); }
+  button { background: #1b2430; color: #c9d6e4; border: 1px solid #2f3d4d; padding: 7px 11px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+  button:hover { background: #24303e; }
+  button.on { background: #1f6feb; border-color: #388bfd; color: #fff; }
+  button.warn { border-color: #7d3a3a; color: #ffb3b3; }
+  button.save { background: #1a7f37; border-color: #2ea043; color: #fff; }
+  #hint { top: 14px; right: 14px; padding: 12px 14px; width: 300px; color: #9fb0c3; font-size: 12.5px; line-height: 1.7; }
+  #hint b { color: #e6edf3; }
+  #hint .k { color: #ffd479; }
+  #status { left: 14px; bottom: 14px; padding: 9px 13px; color: #9fb0c3; font-size: 12.5px; display: flex; gap: 16px; flex-wrap: wrap; }
+  #status b { color: #e6edf3; font-weight: 600; }
+  #toast { position: fixed; left: 50%; top: 22px; transform: translateX(-50%); background: #1a7f37; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .25s; z-index: 20; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  .sep { width: 1px; background: #2a3441; margin: 2px 4px; }
+  select#new-kind { background: #1b2430; color: #c9d6e4; border: 1px solid #2f3d4d; padding: 7px 8px; border-radius: 7px; font-size: 13px; }
+  .bar select { height: 33px; }
+  #namebar { top: 64px; left: 14px; padding: 8px; display: none; gap: 6px; align-items: center; }
+  #namebar.show { display: flex; }
+  #namebar .tag { color: #e6edf3; font-size: 13px; min-width: 140px; }
+  #namebar input { background: #1b2430; color: #e6edf3; border: 1px solid #2f3d4d; padding: 7px 9px; border-radius: 7px; font-size: 13px; width: 210px; }
+  #namebar input:focus { outline: none; border-color: #388bfd; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="tools" class="bar">
+  <button data-mode="browse" class="on">浏览/平移</button>
+  <button data-mode="boundary">画校园边界</button>
+  <button data-mode="exclude">圈排除区</button>
+  <button data-mode="select">点选建筑</button>
+  <button data-mode="name">命名建筑</button>
+  <button data-mode="building">画建筑</button>
+  <button data-mode="road">画道路</button>
+  <button data-mode="move">移动建筑</button>
+  <button data-mode="facility" data-rotate="0">平移看台/跑道</button>
+  <button data-mode="facility" data-rotate="1">旋转看台/跑道</button>
+  <select id="road-width" title="道路宽度">
+    <option value="7">主路 7m</option>
+    <option value="4">支路 4m</option>
+    <option value="2.5">小路 2.5m</option>
+  </select>
+  <select id="new-kind" title="新增对象类型">
+    <option value="custom">新增：建筑</option>
+    <option value="tennis">新增：网球场</option>
+    <option value="basketball">新增：篮球场</option>
+  </select>
+  <div class="sep"></div>
+  <button id="undo">撤销</button>
+  <button id="close">闭合</button>
+  <button id="fit">复位视图</button>
+  <button id="clear" class="warn">清空全部</button>
+  <div class="sep"></div>
+  <button id="save" class="save">保存到工作区</button>
+  <button id="download">下载 JSON</button>
+</div>
+
+<div id="namebar" class="bar">
+  <span class="tag" id="nb-target">点击楼栋后命名</span>
+  <input id="name-input" list="name-list" placeholder="输入或选择楼名，回车应用" />
+  <datalist id="name-list"></datalist>
+  <button id="name-apply">应用</button>
+  <button id="name-clear" class="warn">清除</button>
+</div>
+
+<div id="hint" class="bar">
+  <b>操作说明</b><br />
+  1. 点“<span class="k">画校园边界</span>”，沿校园外围依次点击，点“闭合”或按 <span class="k">Enter</span> 完成。<br />
+  2. 点“<span class="k">圈排除区</span>”，把隔壁学校/校外区域圈掉，可画多个。<br />
+  3. 点“<span class="k">点选建筑</span>”，单击建筑可切换选中/排除；OSM 漏掉的楼用“<span class="k">画建筑</span>”补画，闭合后可命名。<br />
+  4. 滚轮缩放，空白处拖动平移；<span class="k">Backspace</span> 撤销上一个点，<span class="k">Esc</span> 取消当前绘制。<br />
+  5. 点“<span class="k">命名建筑</span>”，单击楼栋后在输入框填写名称并回车（可从下拉清单选），名称写进建筑数据。<br />
+  6. 完成后点“<span class="k">保存到工作区</span>”，结果写入 <code>_ref/campus-mark.json</code>。
+</div>
+
+<div id="status" class="bar">
+  <span>模式：<b id="s-mode">浏览</b></span>
+  <span>像素：<b id="s-px">-</b></span>
+  <span>米：<b id="s-m">-</b></span>
+  <span>边界点：<b id="s-b">0</b></span>
+  <span>排除区：<b id="s-e">0</b></span>
+  <span>已选建筑：<b id="s-sel">0</b></span>
+  <span>已命名：<b id="s-name">0</b></span>
+  <span>自绘建筑：<b id="s-c">0</b></span>
+  <span>设施角度：<b id="s-rot">-</b></span>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+let img = new Image();
+let meta = null;
+let buildings = [];
+let mode = 'browse';
+let boundary = [];
+let exclusions = [];
+let currentExclusion = [];
+let selected = new Set();
+let excluded = new Set();
+let customBuildings = [];
+let roads = [];
+let currentRoad = [];
+let moves = {};
+let baseMoves = {};
+let landscape = null;
+let landscapePos = { track: null, grandstand: null };
+let facilityTarget = null;
+let facilityStart = null;
+let facilityBase = null;
+let facilityRotating = false;
+let facilityRotateMode = false;
+let facilityStartAngle = 0;
+let moveTarget = null;
+let moveStart = null;
+let moveOrigin = null;
+let moveBase = null;
+let currentBuilding = [];
+let rectStart = null, rectEnd = null, draggingRect = false, dragMoved = false;
+let hoverId = null;
+let names = {};          // osm_id（工具楼 id）→ 楼名
+let v2IdByToolId = {};   // 工具楼 id → campus-v2 楼栋编号（命名时显示，便于对照）
+let v2All = null;        // campus-v2 建筑清单（用于自绘楼对应）
+let nameTarget = null;   // 命名模式下当前选中的楼
+let draftLoaded = false; // 是否从 localStorage 草稿恢复过
+let draftHasNames = false;
+const view = { scale: 1, ox: 0, oy: 0 };
+let dragging = false, dragStart = null;
+
+function resize() {
+  c.width = innerWidth;
+  c.height = innerHeight;
+  draw();
+}
+addEventListener('resize', resize);
+
+function fitView() {
+  const home = (meta && meta.home) ? meta.home : [1050, 980, 1500];
+  const cx = home[0], cy = home[1], span = home[2];
+  const s = Math.min(c.width / span, c.height / span);
+  view.scale = s;
+  view.ox = c.width / 2 - cx * s;
+  view.oy = c.height / 2 - cy * s;
+  draw();
+}
+
+function w2s(x, y) { return [x * view.scale + view.ox, y * view.scale + view.oy]; }
+
+function movedPts(b) {
+  const o = moves[b.id];
+  const base = baseMoves[b.id];
+  if (!o && !base) return b.pts;
+  const dx = (base ? base[0] : 0) + (o ? o[0] : 0);
+  const dy = (base ? base[1] : 0) + (o ? o[1] : 0);
+  return b.pts.map(([x, y]) => [x + dx, y + dy]);
+}
+
+// 让工具显示的楼位与工程数据（campus-v2）一致：按 osm_id 计算基础偏移
+async function loadBaseMoves() {
+  try {
+    const v2 = await (await fetch('/_ref/campus-v2.json')).json();
+    v2All = v2.buildings;
+    const mpp2 = meta.mpp;
+    const t2 = meta.track_center;
+    const next = {};
+    for (const vb of v2.buildings) {
+      if (!vb.osm_id) continue;
+      const toolB = buildings.find((b) => String(b.id) === String(vb.osm_id));
+      if (!toolB) continue;
+      const n = toolB.pts.length;
+      const cx = toolB.pts.reduce((a, p) => a + p[0], 0) / n;
+      const cy = toolB.pts.reduce((a, p) => a + p[1], 0) / n;
+      const rawX = (cx - t2[0]) * mpp2;
+      const rawZ = (cy - t2[1]) * mpp2;
+      const n2 = vb.polygon.length;
+      const vx2 = vb.polygon.reduce((a, p) => a + p[0], 0) / n2;
+      const vz2 = vb.polygon.reduce((a, p) => a + p[1], 0) / n2;
+      next[toolB.id] = [(vx2 - rawX) / mpp2, (vz2 - rawZ) / mpp2];
+      v2IdByToolId[toolB.id] = vb.id;
+    }
+    baseMoves = next;
+  } catch (e) {
+    console.warn('base moves failed', e);
+  }
+}
+
+// 把 campus-v2 里无 osm_id 的自绘楼按中心点就近对应到工具里的自绘楼
+function mapCustomV2(allV2) {
+  const t = meta.track_center;
+  const mpp = meta.mpp;
+  const used = new Set();
+  for (const vb of allV2.filter((b) => !b.osm_id)) {
+    let best = null;
+    for (const b of customBuildings) {
+      if (used.has(b.id) || v2IdByToolId[b.id]) continue;
+      const pts = movedPts(b);
+      const n = pts.length;
+      const mx = (pts.reduce((a, p) => a + p[0], 0) / n - t[0]) * mpp;
+      const mz = (pts.reduce((a, p) => a + p[1], 0) / n - t[1]) * mpp;
+      const d = Math.hypot(mx - vb.x, mz - vb.z);
+      if (d <= 20 && (!best || d < best.d)) best = { d, b };
+    }
+    if (best) { v2IdByToolId[best.b.id] = vb.id; used.add(best.b.id); }
+  }
+}
+function s2w(x, y) { return [(x - view.ox) / view.scale, (y - view.oy) / view.scale]; }
+
+// 米 <-> 影像像素
+function m2px(mx, mz) {
+  return [mx / meta.mpp + meta.track_center[0], mz / meta.mpp + meta.track_center[1]];
+}
+function ptrMeters(e) {
+  const [px, py] = s2w(e.clientX, e.clientY);
+  return [(px - meta.track_center[0]) * meta.mpp, (py - meta.track_center[1]) * meta.mpp];
+}
+
+async function loadLandscape() {
+  try {
+    const d = await (await fetch('/_ref/landscape-v2.json')).json();
+    if (d.tracks && d.tracks[0]) {
+      landscape = { track: d.tracks[0], grandstand: d.grandstand };
+      landscapePos.track = [d.tracks[0].x, d.tracks[0].z, d.tracks[0].rotation || 0];
+    }
+    if (d.grandstand) landscapePos.grandstand = [d.grandstand.x, d.grandstand.z, d.grandstand.rotation || 0];
+  } catch (e) {
+    console.warn('landscape load failed', e);
+  }
+}
+
+function rotated(pts, cx, cz, deg) {
+  const a = ((deg || 0) * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return pts.map(([x, z]) => [
+    cx + (x - cx) * cos - (z - cz) * sin,
+    cz + (x - cx) * sin + (z - cz) * cos,
+  ]);
+}
+
+function trackPoly() {
+  if (!landscape || !landscapePos.track) return null;
+  const t = landscape.track;
+  const [cx, cz, rot] = landscapePos.track;
+  const r = t.width / 2;
+  const s = Math.max(t.depth / 2 - r, 0);
+  const pts = [];
+  const N = 24;
+  for (let i = 0; i <= N; i++) {
+    const a = Math.PI * (i / N);
+    pts.push([cx + r * Math.cos(a), cz + s + r * Math.sin(a)]);
+  }
+  for (let i = 0; i <= N; i++) {
+    const a = Math.PI + Math.PI * (i / N);
+    pts.push([cx + r * Math.cos(a), cz - s + r * Math.sin(a)]);
+  }
+  return rot ? rotated(pts, cx, cz, rot) : pts;
+}
+
+function standPoly() {
+  if (!landscape || !landscapePos.grandstand) return null;
+  const g = landscape.grandstand;
+  const [x, z, rot] = landscapePos.grandstand;
+  const hd = g.depth / 2;
+  const hl = g.length / 2;
+  const pts = [
+    [x - hd, z - hl],
+    [x + hd, z - hl],
+    [x + hd, z + hl],
+    [x - hd, z + hl],
+  ];
+  return rot ? rotated(pts, x, z, rot) : pts;
+}
+
+function drawFacilities() {
+  if (!meta) return;
+  const tp = trackPoly();
+  if (tp) {
+    ctx.beginPath();
+    tp.forEach((p, i) => {
+      const [sx, sy] = m2px(p[0], p[1]);
+      const [vx, vy] = w2s(sx, sy);
+      i ? ctx.lineTo(vx, vy) : ctx.moveTo(vx, vy);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = '#00e5ff';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const [sx, sy] = m2px(landscapePos.track[0], landscapePos.track[1]);
+    const [vx, vy] = w2s(sx, sy);
+    ctx.font = '13px system-ui, Microsoft YaHei';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#000';
+    ctx.strokeText('田径场', vx - 20, vy + 4);
+    ctx.fillStyle = '#00e5ff';
+    ctx.fillText('田径场', vx - 20, vy + 4);
+  }
+
+  const sp = standPoly();
+  if (sp) {
+    ctx.beginPath();
+    sp.forEach((p, i) => {
+      const [sx, sy] = m2px(p[0], p[1]);
+      const [vx, vy] = w2s(sx, sy);
+      i ? ctx.lineTo(vx, vy) : ctx.moveTo(vx, vy);
+    });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,169,77,.18)';
+    ctx.strokeStyle = '#ffa94d';
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+const KIND_COLORS = {
+  dormitory: 'rgba(0,140,255,.32)',
+  university: 'rgba(255,150,0,.32)',
+  yes: 'rgba(180,180,180,.20)',
+  apartments: 'rgba(90,200,90,.18)',
+  school: 'rgba(200,80,200,.22)',
+  custom: 'rgba(120,220,170,.25)',
+  tennis: 'rgba(80,255,140,.35)',
+  basketball: 'rgba(80,160,255,.35)',
+};
+
+function polyPath(pts) {
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const [sx, sy] = w2s(pts[i][0], pts[i][1]);
+    if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  }
+  ctx.closePath();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (img.complete && img.naturalWidth) {
+    ctx.drawImage(img, view.ox, view.oy, img.width * view.scale, img.height * view.scale);
+  }
+  // 建筑
+  for (const b of buildings) {
+    polyPath(movedPts(b));
+    if (excluded.has(b.id)) {
+      ctx.fillStyle = 'rgba(255,60,60,.42)';
+      ctx.strokeStyle = '#ff5a5a';
+    } else if (selected.has(b.id)) {
+      ctx.fillStyle = 'rgba(0,255,120,.45)';
+      ctx.strokeStyle = '#00ff78';
+    } else {
+      ctx.fillStyle = KIND_COLORS[b.kind] || 'rgba(160,160,160,.2)';
+      ctx.strokeStyle = hoverId === b.id ? '#ffffff' : 'rgba(220,235,250,.45)';
+    }
+    ctx.fill();
+    ctx.lineWidth = hoverId === b.id ? 2 : 1;
+    ctx.stroke();
+  }
+  // 自绘建筑
+  for (const b of customBuildings) {
+    polyPath(movedPts(b));
+    if (excluded.has(b.id)) { ctx.fillStyle = 'rgba(255,60,60,.45)'; ctx.strokeStyle = '#ff5a5a'; }
+    else if (selected.has(b.id)) { ctx.fillStyle = 'rgba(0,255,120,.5)'; ctx.strokeStyle = '#00ff78'; }
+    else { ctx.fillStyle = 'rgba(190,255,80,.38)'; ctx.strokeStyle = '#b6ff4d'; }
+    ctx.fill(); ctx.lineWidth = 2; ctx.stroke();
+  }
+  // 正在绘制建筑
+  if (currentBuilding.length) {
+    ctx.beginPath();
+    currentBuilding.forEach((p, i) => { const [sx, sy] = w2s(p[0], p[1]); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.strokeStyle = '#b6ff4d'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+    for (const p of currentBuilding) { const [sx, sy] = w2s(p[0], p[1]); ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fillStyle = '#b6ff4d'; ctx.fill(); }
+  }
+  // 拖拽矩形预览
+  if (draggingRect && rectStart && rectEnd) {
+    const [sx1, sy1] = w2s(rectStart[0], rectStart[1]);
+    const [sx2, sy2] = w2s(rectEnd[0], rectEnd[1]);
+    ctx.strokeStyle = '#b6ff4d'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    ctx.strokeRect(Math.min(sx1, sx2), Math.min(sy1, sy2), Math.abs(sx2 - sx1), Math.abs(sy2 - sy1));
+    ctx.setLineDash([]);
+  }
+  // 已完成的排除区
+  for (const poly of exclusions) {
+    polyPath(poly);
+    ctx.fillStyle = 'rgba(255,40,40,.16)';
+    ctx.strokeStyle = '#ff4d4d';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // 当前排除区
+  if (currentExclusion.length) {
+    ctx.beginPath();
+    currentExclusion.forEach((p, i) => { const [sx, sy] = w2s(p[0], p[1]); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.strokeStyle = '#ff7b7b'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+    for (const p of currentExclusion) { const [sx, sy] = w2s(p[0], p[1]); ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fillStyle = '#ff7b7b'; ctx.fill(); }
+  }
+  // 道路
+  for (const r of roads) {
+    const roadPx = meta ? (r.width || 7) / meta.mpp : 14;
+    ctx.beginPath();
+    r.pts.forEach((p, i) => { const [sx, sy] = w2s(p[0], p[1]); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.strokeStyle = '#7fd4ff';
+    ctx.lineWidth = Math.max(2, roadPx * view.scale);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,60,90,.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  if (currentRoad.length) {
+    const wSel = document.getElementById('road-width');
+    const roadPx = meta ? (wSel ? parseFloat(wSel.value) || 7 : 7) / meta.mpp : 14;
+    ctx.beginPath();
+    currentRoad.forEach((p, i) => { const [sx, sy] = w2s(p[0], p[1]); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.strokeStyle = '#7fd4ff'; ctx.lineWidth = Math.max(2, roadPx * view.scale);
+    ctx.lineCap = 'round'; ctx.setLineDash([8, 6]); ctx.stroke(); ctx.setLineDash([]);
+    for (const p of currentRoad) { const [sx, sy] = w2s(p[0], p[1]); ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fillStyle = '#7fd4ff'; ctx.fill(); }
+  }
+  // 田径场 / 看台轮廓（供手动移动）
+  drawFacilities();
+  // 校园边界
+  if (boundary.length) {
+    ctx.beginPath();
+    boundary.forEach((p, i) => { const [sx, sy] = w2s(p[0], p[1]); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    if (boundary.length >= 3) ctx.closePath();
+    ctx.strokeStyle = '#ffd479'; ctx.lineWidth = 3; ctx.setLineDash([10, 6]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,212,121,.08)'; if (boundary.length >= 3) ctx.fill();
+    for (const p of boundary) { const [sx, sy] = w2s(p[0], p[1]); ctx.beginPath(); ctx.arc(sx, sy, 5, 0, 7); ctx.fillStyle = '#ffd479'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.stroke(); }
+  }
+  drawNames();
+  updateStatus();
+}
+
+// 已命名楼栋直接标在图上；自绘建筑未命名时显示编号
+function drawNames() {
+  if (view.scale < 0.3) return;
+  const label = (pts, text, color) => {
+    if (!pts || !pts.length) return;
+    let cx = 0, cy = 0;
+    for (const p of pts) { cx += p[0]; cy += p[1]; }
+    cx /= pts.length; cy /= pts.length;
+    const [sx, sy] = w2s(cx, cy);
+    ctx.font = '12px system-ui, Microsoft YaHei';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,.9)';
+    ctx.strokeText(text, sx, sy);
+    ctx.fillStyle = color;
+    ctx.fillText(text, sx, sy);
+  };
+  for (const b of buildings) {
+    if (names[b.id]) label(movedPts(b), names[b.id], '#d7f0ff');
+    else if (mode === 'name' && v2IdByToolId[b.id]) label(movedPts(b), '未命名', '#ffb36b');
+  }
+  for (const b of customBuildings) {
+    if (b.name) label(movedPts(b), b.name, '#eaffd0');
+    else if (mode === 'name' && v2IdByToolId[b.id]) label(movedPts(b), '未命名', '#ffb36b');
+    else label(movedPts(b), b.id, 'rgba(234,255,208,.5)');
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
+function updateStatus() {
+  document.getElementById('s-mode').textContent = ({ browse: '浏览', boundary: '画边界', exclude: '圈排除区', select: '选建筑', name: '命名建筑', building: '画建筑', road: '画道路', move: '移动建筑', facility: '移动设施' })[mode];
+  document.getElementById('s-b').textContent = boundary.length;
+  document.getElementById('s-e').textContent = exclusions.length;
+  document.getElementById('s-sel').textContent = selected.size;
+  document.getElementById('s-name').textContent =
+    Object.keys(names).length + customBuildings.filter((b) => b.name).length;
+  document.getElementById('s-c').textContent = customBuildings.length;
+  const rt = landscapePos.track && landscapePos.track[2];
+  const rg = landscapePos.grandstand && landscapePos.grandstand[2];
+  document.getElementById('s-rot').textContent =
+    mode === 'facility' ? `跑道 ${(rt || 0).toFixed(1)}° / 看台 ${(rg || 0).toFixed(1)}°` : '-';
+}
+
+// 平面图楼名清单：命名输入框的下拉建议
+const NAME_OPTIONS = [
+  '技师学院', '青年教工公寓', '一食堂', '二食堂', '三食堂', '图书馆',
+  '明德楼', '文远楼', '创新创业学院', '体育馆', '快递服务中心',
+  '实训基地', '实训中心', '培训中心', '建工实训基地', '致知楼', '驾行楼',
+  '大礼堂', '理想信念教育基地', '职工之家', '琴房', '立美楼', '茗传楼', '学子亭',
+  'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8',
+  'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8',
+  'C1', 'C2', 'C3', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'G1', 'G2', 'G8',
+];
+
+function isCustom(b) { return customBuildings.includes(b); }
+
+function currentName(b) {
+  return isCustom(b) ? (b.name || '') : (names[b.id] || '');
+}
+
+// 自绘建筑直接写 name；OSM 建筑按 osm_id 存入 names
+function setBuildingName(b, value) {
+  if (isCustom(b)) b.name = value;
+  else if (value) names[b.id] = value;
+  else delete names[b.id];
+}
+
+function refreshNamePanel() {
+  const t = document.getElementById('nb-target');
+  if (!nameTarget) { t.textContent = '点击楼栋后命名'; return; }
+  const code = v2IdByToolId[nameTarget.id] || nameTarget.id;
+  t.textContent = `${code} · ${currentName(nameTarget) || '未命名'}`;
+}
+
+function applyName() {
+  if (!nameTarget) { toast('先点击要命名的建筑'); return; }
+  const input = document.getElementById('name-input');
+  const v = input.value.trim();
+  setBuildingName(nameTarget, v);
+  refreshNamePanel();
+  toast(v ? `已命名 ${nameTarget.id} → ${v}` : `已清除 ${nameTarget.id} 的名称`);
+  draw();
+  persist();
+}
+
+function pointInPoly(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+    const inter = ((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi);
+    if (inter) inside = !inside;
+  }
+  return inside;
+}
+
+function hitTest(pt) {
+  for (let i = customBuildings.length - 1; i >= 0; i--) {
+    if (pointInPoly(pt, movedPts(customBuildings[i]))) return customBuildings[i];
+  }
+  for (let i = buildings.length - 1; i >= 0; i--) {
+    if (pointInPoly(pt, movedPts(buildings[i]))) return buildings[i];
+  }
+  return null;
+}
+
+c.addEventListener('mousemove', (e) => {
+  const [wx, wy] = s2w(e.clientX, e.clientY);
+  const [px, py] = [Math.round(wx), Math.round(wy)];
+  const t = meta ? meta.track_center : [1200, 1300];
+  const mpp = meta ? meta.mpp : 0.51895;
+  document.getElementById('s-px').textContent = `${px}, ${py}`;
+  document.getElementById('s-m').textContent = `${((px - t[0]) * mpp).toFixed(1)}, ${((py - t[1]) * mpp).toFixed(1)}`;
+  if (facilityTarget && (facilityStart || facilityRotating)) {
+    const [mx, mz] = ptrMeters(e);
+    if (facilityRotating) {
+      const [cx, cz] = landscapePos[facilityTarget];
+      const angle = (Math.atan2(mz - cz, mx - cx) * 180) / Math.PI;
+      // 按增量累加，跨越 ±180° 分支时不会突然翻转 360°
+      let d = angle - facilityStartAngle;
+      d = ((d + 540) % 360) - 180;
+      landscapePos[facilityTarget][2] = +((landscapePos[facilityTarget][2] || 0) + d).toFixed(1);
+      facilityStartAngle = angle;
+    } else {
+      landscapePos[facilityTarget][0] = facilityBase[0] + mx - facilityStart[0];
+      landscapePos[facilityTarget][1] = facilityBase[1] + mz - facilityStart[1];
+    }
+    draw();
+    return;
+  }
+  if (moveTarget && moveStart) {
+    const dx = wx - moveStart[0];
+    const dy = wy - moveStart[1];
+    moves[moveTarget.id] = [moveBase[0] + dx, moveBase[1] + dy];
+    draw();
+    return;
+  }
+  if (draggingRect && rectStart) {
+    rectEnd = [wx, wy];
+    if (Math.hypot(rectEnd[0] - rectStart[0], rectEnd[1] - rectStart[1]) * view.scale > 6) dragMoved = true;
+    draw();
+    return;
+  }
+  if (dragging && dragStart) {
+    view.ox = dragStart.ox + (e.clientX - dragStart.x);
+    view.oy = dragStart.oy + (e.clientY - dragStart.y);
+    draw();
+    return;
+  }
+  if (mode === 'select' || mode === 'name') {
+    const hit = hitTest([wx, wy]);
+    const id = hit ? hit.id : null;
+    if (id !== hoverId) { hoverId = id; draw(); }
+  } else if (mode === 'facility') {
+    const [mx, mz] = ptrMeters(e);
+    const tp = trackPoly();
+    const sp = standPoly();
+    const over = (tp && pointInPoly([mx, mz], tp)) || (sp && pointInPoly([mx, mz], sp));
+    c.style.cursor = over ? (facilityRotateMode ? 'crosshair' : 'grab') : 'default';
+  } else if (hoverId) { hoverId = null; draw(); }
+});
+
+c.addEventListener('mousedown', (e) => {
+  if (mode === 'facility' && e.button === 0) {
+    const [mx, mz] = ptrMeters(e);
+    const tp = trackPoly();
+    const sp = standPoly();
+    if (tp && pointInPoly([mx, mz], tp)) facilityTarget = 'track';
+    else if (sp && pointInPoly([mx, mz], sp)) facilityTarget = 'grandstand';
+    if (facilityTarget) {
+      const [cx, cz] = landscapePos[facilityTarget];
+      if (e.shiftKey || facilityRotateMode) {
+        facilityRotating = true;
+        facilityStartAngle = (Math.atan2(mz - cz, mx - cx) * 180) / Math.PI;
+        facilityStart = null;
+      } else {
+        facilityRotating = false;
+        facilityStart = [mx, mz];
+        facilityBase = [landscapePos[facilityTarget][0], landscapePos[facilityTarget][1]];
+      }
+      c.style.cursor = 'move';
+    }
+    return;
+  }
+  if (mode === 'move' && e.button === 0) {
+    const [wx, wy] = s2w(e.clientX, e.clientY);
+    const hit = hitTest([wx, wy]);
+    if (hit) {
+      moveTarget = hit;
+      moveStart = [wx, wy];
+      moveOrigin = movedPts(hit);
+      moveBase = moves[hit.id] ? [...moves[hit.id]] : [0, 0];
+      c.style.cursor = 'move';
+    }
+    return;
+  }
+  if (mode === 'building' && e.button === 0) {
+    const [wx, wy] = s2w(e.clientX, e.clientY);
+    rectStart = [wx, wy]; rectEnd = [wx, wy];
+    draggingRect = true; dragMoved = false;
+    return;
+  }
+  if (mode === 'browse' || e.button === 1 || e.button === 2) {
+    dragging = true;
+    dragStart = { x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy };
+    c.style.cursor = 'grabbing';
+  }
+});
+
+c.addEventListener('mouseup', (e) => {
+  if (draggingRect && rectStart) {
+    const [wx, wy] = s2w(e.clientX, e.clientY);
+    rectEnd = [wx, wy];
+    draggingRect = false;
+    if (dragMoved) {
+      addBuilding([[rectStart[0], rectStart[1]], [rectEnd[0], rectStart[1]],
+                   [rectEnd[0], rectEnd[1]], [rectStart[0], rectEnd[1]]]);
+    } else {
+      currentBuilding.push([wx, wy]);
+      draw();
+    }
+    rectStart = rectEnd = null;
+    return;
+  }
+  if (facilityTarget) {
+    const [x, z, rot] = landscapePos[facilityTarget];
+    const label = facilityTarget === 'track' ? '田径场' : '看台';
+    toast(`已调整${label}：${x.toFixed(1)}, ${z.toFixed(1)}，${(rot || 0).toFixed(1)}°`);
+    facilityTarget = null;
+    facilityStart = null;
+    facilityBase = null;
+    facilityRotating = false;
+    draw();
+    persist();
+    return;
+  }  if (moveTarget) {
+    const o = moves[moveTarget.id] || [0, 0];
+    const mpp = meta ? meta.mpp : 0.51895;
+    toast(`已移动 ${moveTarget.id}：${(o[0] * mpp).toFixed(1)}m, ${(o[1] * mpp).toFixed(1)}m`);
+    moveTarget = null; moveStart = null; moveOrigin = null; moveBase = null;
+    draw(); persist();
+    c.style.cursor = 'move';
+    return;
+  }
+  dragging = false;
+  dragStart = null;
+  c.style.cursor = 'crosshair';
+});
+
+c.addEventListener('click', (e) => {
+  if (mode === 'browse') return;
+  const [wx, wy] = s2w(e.clientX, e.clientY);
+  if (mode === 'boundary') {
+    boundary.push([wx, wy]);
+    draw();
+  } else if (mode === 'exclude') {
+    currentExclusion.push([wx, wy]);
+    draw();
+  } else if (mode === 'select') {
+    const hit = hitTest([wx, wy]);
+    if (!hit) return;
+    if (selected.has(hit.id)) { selected.delete(hit.id); excluded.add(hit.id); }
+    else if (excluded.has(hit.id)) { excluded.delete(hit.id); }
+    else { selected.add(hit.id); excluded.delete(hit.id); }
+    draw();
+    persist();
+  } else if (mode === 'name') {
+    const hit = hitTest([wx, wy]);
+    if (!hit) return;
+    nameTarget = hit;
+    const input = document.getElementById('name-input');
+    input.value = currentName(hit);
+    refreshNamePanel();
+    input.focus();
+    input.select();
+    draw();
+  } else if (mode === 'road') {
+    currentRoad.push([wx, wy]);
+    draw();
+  }
+});
+
+c.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const [wx, wy] = s2w(e.clientX, e.clientY);
+  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+  view.scale *= factor;
+  view.ox = e.clientX - wx * view.scale;
+  view.oy = e.clientY - wy * view.scale;
+  draw();
+}, { passive: false });
+
+c.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function closePolygon() {
+  if (mode === 'boundary' && boundary.length >= 3) { draw(); persist(); toast('校园边界已闭合'); }
+  if (mode === 'exclude' && currentExclusion.length >= 3) {
+    exclusions.push(currentExclusion);
+    currentExclusion = [];
+    draw(); persist(); toast('排除区已闭合');
+  }
+  if (mode === 'building') {
+    if (currentBuilding.length >= 3) {
+      addBuilding(currentBuilding.slice());
+      currentBuilding = [];
+    } else {
+      toast('至少需要 3 个点；也可以直接按住鼠标拖出一个矩形');
+    }
+  }
+  if (mode === 'road') {
+    if (currentRoad.length >= 2) {
+      const wSel = document.getElementById('road-width');
+      const width = wSel ? parseFloat(wSel.value) || 7 : 7;
+      roads.push({ width, pts: currentRoad.slice() });
+      currentRoad = [];
+      draw(); persist(); toast(`已添加道路 ${width}m（可继续画下一条）`);
+    } else {
+      toast('道路至少需要 2 个点');
+    }
+  }
+}
+
+function addBuilding(pts) {
+  const kindSel = document.getElementById('new-kind');
+  const kind = kindSel ? kindSel.value : 'custom';
+  const nums = customBuildings.map((b) => parseInt(String(b.id).replace(/\D/g, ''), 10) || 0);
+  const next = Math.max(0, ...nums) + 1;
+  const prefix = kind === 'tennis' ? 'TN' : kind === 'basketball' ? 'BK' : 'C';
+  const id = prefix + next;
+  customBuildings.push({ id, name: '', kind, pts });
+  const label = { custom: '建筑', tennis: '网球场', basketball: '篮球场' }[kind] || '建筑';
+  draw(); persist(); toast(`已添加${label} ` + id);
+}
+
+function undo() {
+  if (mode === 'boundary' && boundary.length) boundary.pop();
+  else if (mode === 'exclude' && currentExclusion.length) currentExclusion.pop();
+  else if (mode === 'building' && currentBuilding.length) currentBuilding.pop();
+  else if (mode === 'road') {
+    if (currentRoad.length) currentRoad.pop();
+    else if (roads.length) roads.pop();
+  }
+  else if (mode === 'select' && selected.size) selected.delete([...selected][selected.size - 1]);
+  draw(); persist();
+}
+
+addEventListener('keydown', (e) => {
+  if (e.target && e.target.id === 'name-input') {
+    if (e.key === 'Enter') { e.preventDefault(); applyName(); }
+    else if (e.key === 'Escape') { e.target.blur(); }
+    return;
+  }
+  if (e.key === 'Enter') { e.preventDefault(); closePolygon(); }
+  else if (e.key === 'Escape') { boundary = []; currentExclusion = []; currentBuilding = []; currentRoad = []; draw(); }
+  else if (e.key === 'Backspace') { e.preventDefault(); undo(); }
+});
+
+document.querySelectorAll('[data-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    mode = btn.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b === btn));
+    document.getElementById('namebar').classList.toggle('show', mode === 'name');
+    if (mode === 'name') {
+      refreshNamePanel();
+      toast('命名模式：单击楼栋，输入名称后回车');
+    }
+    if (mode === 'facility') {
+      facilityRotateMode = btn.dataset.rotate === '1';
+      toast(facilityRotateMode
+        ? '旋转模式：按住并绕圈拖动，对象绕自身中心旋转'
+        : '平移模式：按住拖动（按住 Shift 拖动也可旋转）');
+    }
+    draw();
+  });
+});
+document.getElementById('undo').onclick = undo;
+document.getElementById('close').onclick = closePolygon;
+document.getElementById('fit').onclick = fitView;
+document.getElementById('name-apply').onclick = applyName;
+document.getElementById('name-clear').onclick = () => {
+  document.getElementById('name-input').value = '';
+  applyName();
+};
+document.getElementById('name-input').addEventListener('input', (e) => {
+  if (!nameTarget) return;
+  // 输入过程中实时预览名称
+  setBuildingName(nameTarget, e.target.value.trim());
+  refreshNamePanel();
+  draw();
+  persist();
+});
+document.getElementById('clear').onclick = () => {
+  if (!confirm('清空所有边界、排除区和选择？')) return;
+  boundary = []; exclusions = []; currentExclusion = []; customBuildings = []; currentBuilding = []; moves = {}; selected.clear(); excluded.clear();
+  draw(); persist();
+};
+
+function buildPayload() {
+  const t = meta ? meta.track_center : [1200, 1300];
+  const mpp = meta ? meta.mpp : 0.51895;
+  const toM = (p) => [ +(((p[0] - t[0]) * mpp).toFixed(2)), +(((p[1] - t[1]) * mpp).toFixed(2)) ];
+  return {
+    timestamp: new Date().toISOString(),
+    image: 'satellite.png',
+    image_size: meta ? meta.size : [2304, 2304],
+    mpp, track_center: t,
+    boundary_px: boundary,
+    boundary_m: boundary.map(toM),
+    exclusions_px: exclusions,
+    exclusions_m: exclusions.map(poly => poly.map(toM)),
+    selected_ids: [...selected],
+    excluded_ids: [...excluded],
+    custom_buildings_px: customBuildings.map(b => ({ id: b.id, name: b.name, kind: b.kind, pts: b.pts })),
+    custom_buildings_m: customBuildings.map(b => ({ id: b.id, name: b.name, kind: b.kind, pts: b.pts.map(toM) })),
+    roads_px: roads,
+    roads_m: roads.map(r => ({ width: r.width, pts: r.pts.map(toM) })),
+    moves_px: moves,
+    names_osm: names,
+    moves_m: Object.entries(moves).map(([id, [dx, dy]]) => {
+      const b = buildings.find(x => x.id === id) || customBuildings.find(x => x.id === id);
+      const mpp2 = meta ? meta.mpp : 0.51895;
+      const t2 = meta ? meta.track_center : [1200, 1300];
+      let cx0 = 0, cy0 = 0;
+      if (b) {
+        cx0 = b.pts.reduce((a, p) => a + p[0], 0) / b.pts.length;
+        cy0 = b.pts.reduce((a, p) => a + p[1], 0) / b.pts.length;
+      }
+      return {
+        id,
+        x: +((cx0 - t2[0]) * mpp2).toFixed(2),
+        z: +((cy0 - t2[1]) * mpp2).toFixed(2),
+        dx: +(dx * mpp2).toFixed(2),
+        dz: +(dy * mpp2).toFixed(2),
+      };
+    }),
+    landscape_xy: {
+      track: landscapePos.track ? [ +landscapePos.track[0].toFixed(2), +landscapePos.track[1].toFixed(2), +(landscapePos.track[2] || 0).toFixed(2) ] : null,
+      grandstand: landscapePos.grandstand ? [ +landscapePos.grandstand[0].toFixed(2), +landscapePos.grandstand[1].toFixed(2), +(landscapePos.grandstand[2] || 0).toFixed(2) ] : null,
+    },
+    building_count: buildings.length,
+  };
+}
+
+function download() {
+  const blob = new Blob([JSON.stringify(buildPayload(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'campus-mark.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function save() {
+  const payload = buildPayload();
+  try {
+    const r = await fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    toast('已保存到 _ref/campus-mark.json');
+  } catch (err) {
+    download();
+    toast('无法写入工作区，已下载 JSON');
+  }
+  persist();
+}
+document.getElementById('save').onclick = save;
+document.getElementById('download').onclick = download;
+
+function persist() {
+  try {
+    localStorage.setItem('campus-mark', JSON.stringify({
+      boundary, exclusions, currentExclusion, customBuildings, currentBuilding, roads, currentRoad, moves, landscapePos, selected: [...selected], excluded: [...excluded], names,
+    }));
+  } catch (e) {}
+}
+function restore() {
+  try {
+    const s = JSON.parse(localStorage.getItem('campus-mark') || 'null');
+    if (!s) return;
+    draftLoaded = true;
+    draftHasNames = Object.prototype.hasOwnProperty.call(s, 'names');
+    names = s.names || {};
+    boundary = s.boundary || [];
+    exclusions = s.exclusions || [];
+    currentExclusion = s.currentExclusion || [];
+    customBuildings = s.customBuildings || [];
+    currentBuilding = s.currentBuilding || [];
+    roads = s.roads || [];
+    currentRoad = s.currentRoad || [];
+    moves = s.moves || {};
+    if (s.landscapePos) {
+      landscapePos = {
+        track: s.landscapePos.track ? [s.landscapePos.track[0], s.landscapePos.track[1], s.landscapePos.track[2] || 0] : landscapePos.track,
+        grandstand: s.landscapePos.grandstand ? [s.landscapePos.grandstand[0], s.landscapePos.grandstand[1], s.landscapePos.grandstand[2] || 0] : landscapePos.grandstand,
+      };
+    }
+    selected = new Set(s.selected || []);
+    excluded = new Set(s.excluded || []);
+  } catch (e) {}
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+async function init() {
+  resize();
+  try {
+    meta = await (await fetch('osm_px.json')).json();
+    buildings = meta.buildings || [];
+    await loadBaseMoves();
+    await loadLandscape();
+  } catch (e) {
+    toast('osm_px.json 加载失败，请通过本地服务器打开');
+  }
+  document.getElementById('name-list').innerHTML =
+    NAME_OPTIONS.map((n) => `<option value="${n}"></option>`).join('');
+  if (new URLSearchParams(location.search).get('reload') === '1') {
+    try { localStorage.removeItem('campus-mark'); } catch (e) {}
+    draftLoaded = false;
+    draftHasNames = false;
+  }
+  restore();
+  try {
+    const saved = await (await fetch('/_ref/campus-mark.json')).json();
+    if (!draftLoaded) {
+      boundary = saved.boundary_px || [];
+      exclusions = saved.exclusions_px || [];
+      selected = new Set(saved.selected_ids || []);
+      excluded = new Set(saved.excluded_ids || []);
+      customBuildings = saved.custom_buildings_px || [];
+      roads = saved.roads_px || [];
+      moves = saved.moves_px || {};
+      if (saved.landscape_xy) {
+        if (saved.landscape_xy.track) {
+          landscapePos.track = [saved.landscape_xy.track[0], saved.landscape_xy.track[1], saved.landscape_xy.track[2] || 0];
+        }
+        if (saved.landscape_xy.grandstand) {
+          landscapePos.grandstand = [saved.landscape_xy.grandstand[0], saved.landscape_xy.grandstand[1], saved.landscape_xy.grandstand[2] || 0];
+        }
+      }
+    }
+    // 名称以草稿为准；草稿没有 names 字段时（旧草稿）用工作区已保存的名称
+    if (!draftHasNames && saved.names_osm) names = { ...saved.names_osm };
+  } catch (e) {}
+  if (v2All) mapCustomV2(v2All);
+  img.onload = () => { fitView(); draw(); };
+  img.src = 'satellite.png';
+}
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+import * as THREE from 'three';
+
+// 白模材质：浅灰白的 PBR 材质，仅接收环境贴图的柔和明暗，不贴任何颜色/贴图
+const materials = {
+  top: new THREE.MeshStandardMaterial({ color: 0xf4f5f7, roughness: 0.9, metalness: 0.0 }),
+  side: new THREE.MeshStandardMaterial({ color: 0xe7e9ec, roughness: 0.86, metalness: 0.0 }),
+  sideAlt: new THREE.MeshStandardMaterial({ color: 0xdde0e3, roughness: 0.88, metalness: 0.0 }),
+  bottom: new THREE.MeshStandardMaterial({ color: 0xcfd3d7, roughness: 0.95, metalness: 0.0 }),
+  roof: new THREE.MeshStandardMaterial({ color: 0xb9bfc5, roughness: 0.82, metalness: 0.06 }),
+};
+
+const faceMaterials = [
+  materials.side,
+  materials.side,
+  materials.top,
+  materials.bottom,
+  materials.sideAlt,
+  materials.sideAlt,
+];
+
+// 以“底面 + 中心点”的方式放置盒体
+function addBox(group, width, height, depth, x, bottom, z) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), faceMaterials);
+  mesh.position.set(x, bottom + height / 2, z);
+  group.add(mesh);
+  return mesh;
+}
+
+// 圆柱体块（图书馆、礼堂等圆形体量）
+function addCylinder(group, radius, height, x, bottom, z, segments = 32) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, height, segments),
+    faceMaterials
+  );
+  mesh.position.set(x, bottom + height / 2, z);
+  group.add(mesh);
+  return mesh;
+}
+
+// 半球穹顶
+function addDome(group, radius, x, y, z) {
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+    materials.top
+  );
+  mesh.position.set(x, y, z);
+  group.add(mesh);
+  return mesh;
+}
+
+// 环形体块（带中庭的圆环建筑）
+function addRing(group, outerRadius, innerRadius, height, x, bottom, z, segments = 48) {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerRadius, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, innerRadius, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false, curveSegments: segments });
+  geometry.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, faceMaterials);
+  mesh.position.set(x, bottom, z);
+  group.add(mesh);
+  return mesh;
+}
+
+// 筒拱屋面（体育馆、大礼堂）
+function addBarrel(group, length, radius, x, bottom, z) {
+  const geometry = new THREE.CylinderGeometry(radius, radius, length, 24, 1, false);
+  geometry.rotateZ(Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, materials.top);
+  mesh.position.set(x, bottom, z);
+  group.add(mesh);
+  return mesh;
+}
+
+// 坡屋顶（四坡）
+function addHipRoof(group, width, depth, height, x, bottom, z) {
+  const geometry = new THREE.ConeGeometry(Math.SQRT2 / 2, height, 4, 1);
+  geometry.rotateY(Math.PI / 4);
+  const mesh = new THREE.Mesh(geometry, materials.roof);
+  mesh.scale.set(width, 1, depth);
+  mesh.position.set(x, bottom + height / 2, z);
+  group.add(mesh);
+  return mesh;
+}
+
+// 宿舍立面竖肋（体现真实宿舍的开间节奏）
+function addDormFins(group, length, breadth, height, finCount) {
+  const barDepth = breadth * 0.66;
+  const finDepth = 0.45;
+  const finZ = barDepth / 2 + finDepth / 2 - 0.1;
+  const step = length / finCount;
+  for (let i = 0; i <= finCount; i++) {
+    const x = -length / 2 + i * step;
+    addBox(group, 0.55, height * 0.94, finDepth, x, 1, finZ);
+  }
+}
+
+// 教学/实训：长条主体 + 两端加厚端头 + 中部连廊
+function buildTeaching(group, length, breadth, height) {
+  const barDepth = breadth * 0.6;
+  addBox(group, length, height, barDepth, 0, 0, -breadth * 0.1);
+  const endWidth = Math.min(length * 0.14, 16);
+  addBox(group, endWidth, height, breadth * 0.92, -(length / 2 - endWidth / 2), 0, 0);
+  addBox(group, endWidth, height, breadth * 0.92, length / 2 - endWidth / 2, 0, 0);
+  const porchWidth = Math.min(length * 0.18, 14);
+  addBox(group, porchWidth, height * 0.42, breadth * 0.2, 0, 0, breadth * 0.34);
+  // 屋顶设备间
+  addBox(group, Math.min(length * 0.18, 18), Math.max(1.5, height * 0.08), breadth * 0.24, length * 0.18, height, 0);
+}
+
+// H 形教学综合体（技师学院教学楼）
+function buildHPlan(group, length, breadth, height) {
+  const barDepth = breadth * 0.3;
+  addBox(group, length, height, barDepth, 0, 0, -breadth * 0.32);
+  addBox(group, length, height, barDepth, 0, 0, breadth * 0.32);
+  addBox(group, length * 0.26, height, breadth * 0.64, 0, 0, 0);
+  addBox(group, length * 0.2, height * 0.55, breadth * 0.16, 0, 0, breadth * 0.5);
+  addBox(group, length * 0.3, height * 0.06, breadth * 0.66, 0, height, 0);
+}
+
+// 合院式（文科楼、行政楼：前后两排 + 端部连接）
+function buildCourtyard(group, length, breadth, height) {
+  const barDepth = breadth * 0.3;
+  addBox(group, length, height, barDepth, 0, 0, -breadth * 0.34);
+  addBox(group, length, height, barDepth, 0, 0, breadth * 0.34);
+  const endWidth = breadth * 0.26;
+  addBox(group, endWidth, height * 0.9, breadth * 0.68, -(length / 2 - endWidth / 2), 0, 0);
+  addBox(group, endWidth, height * 0.9, breadth * 0.68, length / 2 - endWidth / 2, 0, 0);
+  addBox(group, Math.min(length * 0.22, 16), height * 0.5, breadth * 0.16, 0, 0, breadth * 0.5);
+}
+
+// 图书馆：圆形主体 + 穹顶 + 扇形基座
+function buildLibrary(group, length, breadth, height) {
+  const radius = Math.min(length, breadth) * 0.4;
+  addCylinder(group, radius * 1.18, height * 0.2, 0, 0, 0, 40); // 基座
+  addCylinder(group, radius, height * 0.6, 0, height * 0.2, 0, 36); // 主体
+  addCylinder(group, radius * 0.8, height * 0.22, 0, height * 0.8, 0, 32); // 退台
+  addDome(group, radius * 0.7, 0, height * 1.02, 0); // 穹顶
+  addBox(group, radius * 0.9, height * 0.22, radius * 0.5, 0, 0, radius * 1.02); // 入口门厅
+}
+
+// 环形建筑（继续教育学院）
+function buildRing(group, length, breadth, height) {
+  const outer = Math.min(length, breadth) * 0.5;
+  addRing(group, outer, outer * 0.58, height, 0, 0, 0);
+  addBox(group, outer * 0.42, height * 0.42, outer * 0.3, 0, 0, outer * 1.0);
+}
+
+// 宿舍：长条楼 + 两端楼梯间 + 立面竖肋 + 女儿墙
+function buildDorm(group, length, breadth, height) {
+  const barDepth = breadth * 0.66;
+  addBox(group, length, height, barDepth, 0, 0, 0);
+  const endWidth = Math.min(length * 0.08, 8);
+  addBox(group, endWidth, height + 1.2, breadth * 0.9, -(length / 2 - endWidth / 2), 0, 0);
+  addBox(group, endWidth, height + 1.2, breadth * 0.9, length / 2 - endWidth / 2, 0, 0);
+  addDormFins(group, length, breadth, height, Math.min(16, Math.max(6, Math.round(length / 5))));
+  addBox(group, length, 0.9, barDepth + 0.3, 0, height, 0); // 女儿墙
+}
+
+// 食堂：大空间 + 高侧窗带 + 入口雨棚 + 后厨
+function buildCanteen(group, length, breadth, height) {
+  addBox(group, length, height * 0.74, breadth * 0.86, 0, 0, 0);
+  addBox(group, length * 0.84, height * 0.2, breadth * 0.7, 0, height * 0.74, 0); // 高侧窗带
+  addBox(group, length * 0.34, height * 0.42, breadth * 0.18, 0, 0, breadth * 0.47); // 入口雨棚
+  addBox(group, length * 0.3, height * 0.5, breadth * 0.4, -length * 0.26, 0, -breadth * 0.26); // 后厨
+}
+
+// 体育馆 / 大礼堂：大跨主体 + 筒拱屋面 + 门厅
+function buildArena(group, length, breadth, height) {
+  const hallHeight = height * 0.7;
+  addBox(group, length, hallHeight, breadth * 0.9, 0, 0, 0);
+  addBarrel(group, length * 0.98, breadth * 0.46, 0, hallHeight, 0);
+  addBox(group, length * 0.4, height * 0.36, breadth * 0.22, 0, 0, breadth * 0.48);
+  addBox(group, length * 0.18, height * 0.5, breadth * 0.34, -length * 0.34, 0, -breadth * 0.2);
+}
+
+// 行政/办公：裙房 + 塔楼 + 顶部皇冠
+function buildOffice(group, length, breadth, height) {
+  addBox(group, length, height * 0.3, breadth * 0.9, 0, 0, 0);
+  addBox(group, length * 0.62, height * 0.62, breadth * 0.62, 0, height * 0.3, -breadth * 0.06);
+  addBox(group, length * 0.66, height * 0.08, breadth * 0.66, 0, height * 0.92, -breadth * 0.06);
+  addBox(group, Math.min(length * 0.2, 14), height * 0.3, breadth * 0.18, 0, 0, breadth * 0.5);
+}
+
+// 配套/其他：主体 + 入口 + 屋顶设备间
+function buildGeneric(group, length, breadth, height) {
+  addBox(group, length, height, breadth * 0.86, 0, 0, 0);
+  const porchWidth = Math.min(length * 0.26, 12);
+  addBox(group, porchWidth, height * 0.5, breadth * 0.16, 0, 0, breadth * 0.44);
+  addBox(group, length * 0.24, Math.max(1.2, height * 0.1), breadth * 0.3, length * 0.12, height, 0);
+}
+
+// 按数据生成白模：高度 = 层数 × 层高，体量控制在原占地范围内
+export class BuildingFactory {
+  create(data) {
+    const group = new THREE.Group();
+    group.position.set(data.x, data.baseY || 0, data.z);
+
+    const swapAxis = data.depth > data.width;
+    const length = swapAxis ? data.depth : data.width;
+    const breadth = swapAxis ? data.width : data.depth;
+    const height = data.floors * data.floorHeight;
+
+    group.rotation.y =
+      THREE.MathUtils.degToRad(data.rotation || 0) + (swapAxis ? Math.PI / 2 : 0);
+
+    // 特殊体量优先，其次按建筑类型
+    const massing = data.massing;
+    if (massing === 'fan' || data.type === 'library') {
+      buildLibrary(group, length, breadth, height);
+    } else if (massing === 'ring') {
+      buildRing(group, length, breadth, height);
+    } else if (massing === 'h') {
+      buildHPlan(group, length, breadth, height);
+    } else if (massing === 'courtyard') {
+      buildCourtyard(group, length, breadth, height);
+    } else if (massing === 'barrel') {
+      buildArena(group, length, breadth, height);
+    } else if (data.type === 'dorm') {
+      buildDorm(group, length, breadth, height);
+    } else if (data.type === 'canteen') {
+      buildCanteen(group, length, breadth, height);
+    } else if (data.type === 'gym') {
+      buildArena(group, length, breadth, height);
+    } else if (data.type === 'office') {
+      buildOffice(group, length, breadth, height);
+    } else if (data.type === 'teaching' || data.type === 'lab') {
+      buildTeaching(group, length, breadth, height);
+    } else {
+      buildGeneric(group, length, breadth, height);
+    }
+
+    group.userData.building = data;
+    return group;
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "frame": "demo-v5",
+  "units": "meter",
+  "axis": {
+    "x": "east",
+    "z": "south",
+    "north": "-z"
+  },
+  "scale": 1.0,
+  "rotation_deg": 0.0,
+  "origin_lat": 29.6537011,
+  "origin_lon": 115.9958318,
+  "track_center": {
+    "lat": 29.6544252,
+    "lon": 115.9949075
+  },
+  "source": "Esri World Imagery z18 + 旧 demo buildTrack 位置",
+  "note": "绿色老田径场对齐误差约 25-35m；新区大田径场为旧平面图之后新增，未包含在 demo 数据中。"
+}

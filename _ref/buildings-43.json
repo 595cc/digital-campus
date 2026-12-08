@@ -1,0 +1,921 @@
+{
+  "meta": {
+    "name": "数字孪生校园",
+    "unit": "meter",
+    "origin": {
+      "x": 0,
+      "z": 0
+    },
+    "bounds": {
+      "minX": -579.3,
+      "maxX": 299.1,
+      "minZ": -479.7,
+      "maxZ": 588.3
+    }
+  },
+  "buildings": [
+    {
+      "id": "b001",
+      "name": "技师学院教学楼",
+      "type": "teaching",
+      "x": -72.4,
+      "z": -345.2,
+      "width": 219.8,
+      "depth": 65.6,
+      "floors": 5,
+      "floorHeight": 4,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": "h"
+    },
+    {
+      "id": "b002",
+      "name": "图书馆",
+      "type": "library",
+      "x": -137,
+      "z": -274.5,
+      "width": 118.4,
+      "depth": 111,
+      "floors": 4,
+      "floorHeight": 4.75,
+      "roofType": "dome",
+      "colors": {
+        "wall": "#c9ccce",
+        "roof": "#c3cbd0",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": "fan"
+    },
+    {
+      "id": "b003",
+      "name": "实训楼",
+      "type": "lab",
+      "x": -63.4,
+      "z": -242.6,
+      "width": 188.4,
+      "depth": 37.8,
+      "floors": 5,
+      "floorHeight": 3.8,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#c9c2b4",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b004",
+      "name": "二食堂",
+      "type": "canteen",
+      "x": -9.5,
+      "z": -343.5,
+      "width": 55.6,
+      "depth": 37.8,
+      "floors": 2,
+      "floorHeight": 4.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#d3c3ad",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b005",
+      "name": "技师宿舍",
+      "type": "dorm",
+      "x": -0.5,
+      "z": -291.4,
+      "width": 62.8,
+      "depth": 33.6,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b006",
+      "name": "一食堂",
+      "type": "canteen",
+      "x": -265.5,
+      "z": -133.2,
+      "width": 76.2,
+      "depth": 58.9,
+      "floors": 2,
+      "floorHeight": 4.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#d3c3ad",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b007",
+      "name": "文科楼",
+      "type": "teaching",
+      "x": -413.7,
+      "z": -82.7,
+      "width": 157,
+      "depth": 67.3,
+      "floors": 5,
+      "floorHeight": 4.2,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": "courtyard"
+    },
+    {
+      "id": "b008",
+      "name": "行政楼",
+      "type": "office",
+      "x": -238.5,
+      "z": -80.2,
+      "width": 157,
+      "depth": 71.5,
+      "floors": 4,
+      "floorHeight": 4,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#c9c2b4",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": "courtyard"
+    },
+    {
+      "id": "b009",
+      "name": "继续教育学院",
+      "type": "teaching",
+      "x": -443.4,
+      "z": 1.4,
+      "width": 94.2,
+      "depth": 88.3,
+      "floors": 4,
+      "floorHeight": 3.8,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#c9c2b4",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": "ring"
+    },
+    {
+      "id": "b010",
+      "name": "大礼堂",
+      "type": "gym",
+      "x": -440.7,
+      "z": 100.7,
+      "width": 98.7,
+      "depth": 75.7,
+      "floors": 3,
+      "floorHeight": 6,
+      "roofType": "hip",
+      "colors": {
+        "wall": "#cdc4b6",
+        "roof": "#a3463f",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": "barrel"
+    },
+    {
+      "id": "b011",
+      "name": "琴房",
+      "type": "teaching",
+      "x": -198.1,
+      "z": 51.9,
+      "width": 49.3,
+      "depth": 33.6,
+      "floors": 2,
+      "floorHeight": 4,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#c9c2b4",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b012",
+      "name": "体育馆",
+      "type": "gym",
+      "x": -208.9,
+      "z": -13.7,
+      "width": 85.2,
+      "depth": 96.7,
+      "floors": 3,
+      "floorHeight": 5,
+      "roofType": "hip",
+      "colors": {
+        "wall": "#cdc4b6",
+        "roof": "#a3463f",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": "barrel"
+    },
+    {
+      "id": "b013",
+      "name": "D5",
+      "type": "dorm",
+      "x": 107.3,
+      "z": -364.6,
+      "width": 107.6,
+      "depth": 33.6,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b014",
+      "name": "D4",
+      "type": "dorm",
+      "x": 107.3,
+      "z": -325,
+      "width": 107.6,
+      "depth": 33.6,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b015",
+      "name": "D3",
+      "type": "dorm",
+      "x": 102.8,
+      "z": -286.3,
+      "width": 107.6,
+      "depth": 33.6,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b016",
+      "name": "D2",
+      "type": "dorm",
+      "x": 107.3,
+      "z": -246.8,
+      "width": 107.6,
+      "depth": 33.6,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b017",
+      "name": "D1",
+      "type": "dorm",
+      "x": 107.3,
+      "z": -207.2,
+      "width": 107.6,
+      "depth": 33.6,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b018",
+      "name": "理科楼A",
+      "type": "teaching",
+      "x": 98.3,
+      "z": -175.3,
+      "width": 98.7,
+      "depth": 58.9,
+      "floors": 5,
+      "floorHeight": 3.8,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b019",
+      "name": "理科楼B",
+      "type": "teaching",
+      "x": 116.3,
+      "z": -116.4,
+      "width": 80.7,
+      "depth": 46.3,
+      "floors": 5,
+      "floorHeight": 3.8,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b020",
+      "name": "理科楼C",
+      "type": "teaching",
+      "x": 17.5,
+      "z": -116.4,
+      "width": 71.8,
+      "depth": 46.3,
+      "floors": 5,
+      "floorHeight": 3.8,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b021",
+      "name": "航海学院",
+      "type": "teaching",
+      "x": 17.5,
+      "z": 1.4,
+      "width": 71.8,
+      "depth": 50.5,
+      "floors": 4,
+      "floorHeight": 3.8,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b022",
+      "name": "三食堂",
+      "type": "canteen",
+      "x": -0.5,
+      "z": 136.1,
+      "width": 80.7,
+      "depth": 50.5,
+      "floors": 2,
+      "floorHeight": 4.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#d3c3ad",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b023",
+      "name": "超市",
+      "type": "utility",
+      "x": -90.3,
+      "z": 169.7,
+      "width": 49.3,
+      "depth": 33.6,
+      "floors": 2,
+      "floorHeight": 4.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#d9cfc0",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": 0,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b024",
+      "name": "A8",
+      "type": "dorm",
+      "x": -157.7,
+      "z": 151.2,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b025",
+      "name": "A7",
+      "type": "dorm",
+      "x": 35.4,
+      "z": 151.2,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b026",
+      "name": "A6",
+      "type": "dorm",
+      "x": -170.3,
+      "z": 193.3,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b027",
+      "name": "A5",
+      "type": "dorm",
+      "x": 22.9,
+      "z": 193.3,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b028",
+      "name": "A4",
+      "type": "dorm",
+      "x": -182.9,
+      "z": 239.6,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b029",
+      "name": "A3",
+      "type": "dorm",
+      "x": 10.3,
+      "z": 239.6,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b030",
+      "name": "A2",
+      "type": "dorm",
+      "x": -195.4,
+      "z": 281.6,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b031",
+      "name": "A1",
+      "type": "dorm",
+      "x": -2.3,
+      "z": 281.6,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b032",
+      "name": "B8",
+      "type": "dorm",
+      "x": -208,
+      "z": 323.7,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b033",
+      "name": "B7",
+      "type": "dorm",
+      "x": -14.9,
+      "z": 323.7,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b034",
+      "name": "B6",
+      "type": "dorm",
+      "x": -220.6,
+      "z": 365.8,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b035",
+      "name": "B5",
+      "type": "dorm",
+      "x": -27.5,
+      "z": 365.8,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b036",
+      "name": "B4",
+      "type": "dorm",
+      "x": -233.2,
+      "z": 407.9,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b037",
+      "name": "B3",
+      "type": "dorm",
+      "x": -40,
+      "z": 407.9,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b038",
+      "name": "B2",
+      "type": "dorm",
+      "x": -245.7,
+      "z": 449.9,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b039",
+      "name": "B1",
+      "type": "dorm",
+      "x": -52.6,
+      "z": 449.9,
+      "width": 94.2,
+      "depth": 25.2,
+      "floors": 6,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b040",
+      "name": "C1",
+      "type": "dorm",
+      "x": 138.7,
+      "z": 193.3,
+      "width": 80.7,
+      "depth": 25.2,
+      "floors": 4,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b041",
+      "name": "C2",
+      "type": "dorm",
+      "x": 129.7,
+      "z": 239.6,
+      "width": 80.7,
+      "depth": 25.2,
+      "floors": 4,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b042",
+      "name": "C3",
+      "type": "dorm",
+      "x": 120.8,
+      "z": 281.6,
+      "width": 80.7,
+      "depth": 25.2,
+      "floors": 4,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    },
+    {
+      "id": "b043",
+      "name": "C4",
+      "type": "dorm",
+      "x": 111.8,
+      "z": 323.7,
+      "width": 80.7,
+      "depth": 25.2,
+      "floors": 4,
+      "floorHeight": 3.5,
+      "roofType": "flat",
+      "colors": {
+        "wall": "#b3564a",
+        "roof": "#8f8b84",
+        "trim": "#6f777f"
+      },
+      "rotation": -3,
+      "baseY": 0,
+      "shape": "rect",
+      "massing": ""
+    }
+  ]
+}

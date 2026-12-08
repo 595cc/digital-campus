@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>数字孪生校园</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <button id="label-toggle" class="on" title="显示 / 隐藏楼名">楼名</button>
+    <div id="info-card" class="hidden">
+      <button id="info-close" title="关闭">×</button>
+      <h2 id="info-name"></h2>
+      <dl>
+        <div><dt>类型</dt><dd id="info-kind"></dd></div>
+        <div><dt>楼层</dt><dd id="info-floors"></dd></div>
+        <div><dt>高度</dt><dd id="info-height"></dd></div>
+        <div><dt>编号</dt><dd id="info-id"></dd></div>
+      </dl>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
