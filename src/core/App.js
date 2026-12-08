@@ -43,7 +43,7 @@ export class App {
     this.campus = new Campus(this.scene);
     this.landscape = new Landscape(this.scene);
     this.labels = new Labels(this.scene);
-    this.gate = new Gate(this.scene, { x: 28, z: -518 });
+    this.gate = new Gate(this.scene, { x: 42, z: -482 });
     this.addGround(this.campus.bounds.center);
     this.addLights(this.campus.bounds.center);
 
