@@ -1,36 +1,10 @@
 import * as THREE from 'three';
 
-const FIVE = { floors: 5, floorH: 3.9 };
-const THREE_FLOORS = { floors: 3, floorH: 4.8 };
-
-// 其余主要楼栋：按各自多边形轮廓拉伸，统一补楼层线、女儿墙与屋面构件
-const MAIN_POLYGON = {
-  // 立美楼由 src/campus/Limei.js 统一处理，此处不再配置
-  // 致知楼剩余四栋侧翼由 src/campus/Zhizhi.js 统一处理，此处不再配置
-  // 琴房（U03/U04）由 src/campus/Dormitory.js 板楼标准统一处理，此处不再配置
-  // 创新创业学院由 src/campus/Chuangxin.js 统一处理，此处不再配置
-  // 青年教师公寓由 src/campus/YouthApartment.js 统一处理，此处不再配置
-  // 二食堂由 src/campus/Canteen2.js 统一处理，此处不再配置
-  // C10: {
-  //   ...THREE_FLOORS,
-  //   skylights: true,
-  //   canopy: { w: 16, d: 5, y: 4.6 },
-  //   equipment: [[0, -9, 3.6, 1.1, 2.2], [0, 9, 4.0, 1.2, 2.4]],
-  // },
-  // 技师学院两栋由 src/campus/Technician.js 统一处理，此处不再配置
-  // D01: {
-  //   ...SIX,
-  //   stair: { w: 8, h: 3, d: 7 },
-  //   canopy: { w: 14, d: 5, y: 4.2 },
-  //   equipment: [[-8, 0, 4.0, 1.2, 2.4], [9, 4, 3.6, 1.1, 2.2]],
-  // },
-  // D02: {
-  //   ...SIX,
-  //   stair: { w: 8, h: 3, d: 7 },
-  //   canopy: { w: 14, d: 5, y: 4.2 },
-  //   equipment: [[-8, 0, 4.0, 1.2, 2.4], [9, 4, 3.6, 1.1, 2.2]],
-  // },
-};
+// 兜底白模：按楼栋多边形轮廓拉伸，统一补楼层线、女儿墙与屋面构件。
+// 当前 buildings-v2.json 的 53 栋楼全部由专用类或 Dormitory 板楼标准建模，
+// 只有数据里新增、还没写专用类的楼才会走到这里。
+// 需要按楼栋覆盖默认配置时，在 MAIN_POLYGON 里按 id 补一项。
+const MAIN_POLYGON = {};
 
 // 其余楼栋沿用同一白模标准：按轮廓拉伸、补楼层线/女儿墙/屋面楼梯间与设备
 function defaultPolygonConfig(building) {
@@ -47,22 +21,13 @@ function defaultPolygonConfig(building) {
   };
 }
 
-
-// 主要楼栋的几何白模细化。
-// 只校正轮廓、层数、体量与屋顶构件：不做立面材质、玻璃幕墙、贴图和字标，
+// 兜底白模细化：只校正轮廓、层数、体量与屋顶构件，不做立面材质、玻璃幕墙、贴图和字标，
 // 所有体块沿用 Campus 的白模墙色 / 屋顶采样色 / 楼层线材质。
 export function createMassing(building, materials) {
-  switch (building.id) {
-    // 体育馆由 src/campus/Tiyu.js 统一处理，此处不再配置
-    // 培训中心（U05）由 src/campus/TrainingCenter.js 统一处理，此处不再配置
-    // 一食堂由 src/campus/Canteen1.js 统一处理，此处不再配置
-    // 三食堂由 src/campus/Canteen3.js 统一处理，此处不再配置
-    default: {
-      if (building.id === 'U14' || building.id === 'U15') return null;
-      const config = MAIN_POLYGON[building.id] || defaultPolygonConfig(building);
-      return new PolygonHall(building, materials, config);
-    }
-  }
+  // 图书馆与文远楼由专用类建模，理论上不会走到这里
+  if (building.id === 'U14' || building.id === 'U15') return null;
+  const config = MAIN_POLYGON[building.id] || defaultPolygonConfig(building);
+  return new PolygonHall(building, materials, config);
 }
 
 class MassingBase {
@@ -412,52 +377,4 @@ function distanceToEdges(x, z, points) {
     min = Math.min(min, Math.hypot(x - px, z - pz));
   }
   return min;
-}
-
-// 用轮廓最长边拟合本地坐标：返回长、进深、朝向及中心偏移
-function fitFootprint(polygon, building) {
-  let bestLen2 = 0;
-  let angle = 0;
-  let cos = 1;
-  let sin = 0;
-  for (let i = 0; i < polygon.length; i++) {
-    const [x1, z1] = polygon[i];
-    const [x2, z2] = polygon[(i + 1) % polygon.length];
-    const dx = x2 - x1;
-    const dz = z2 - z1;
-    const len2 = dx * dx + dz * dz;
-    if (len2 > bestLen2) {
-      bestLen2 = len2;
-      const len = Math.sqrt(len2);
-      cos = dx / len;
-      sin = -dz / len;
-      angle = Math.atan2(-dz, dx);
-    }
-  }
-
-  let minU = Infinity;
-  let maxU = -Infinity;
-  let minV = Infinity;
-  let maxV = -Infinity;
-  for (const [x, z] of polygon) {
-    const dx = x - building.x;
-    const dz = z - building.z;
-    const u = dx * cos - dz * sin;
-    const v = dx * sin + dz * cos;
-    minU = Math.min(minU, u);
-    maxU = Math.max(maxU, u);
-    minV = Math.min(minV, v);
-    maxV = Math.max(maxV, v);
-  }
-
-  const cu = (minU + maxU) / 2;
-  const cv = (minV + maxV) / 2;
-  return {
-    length: maxU - minU,
-    depth: maxV - minV,
-    angle,
-    // 本地中心 -> 世界坐标的偏移
-    cx: cu * cos + cv * sin,
-    cz: -cu * sin + cv * cos,
-  };
 }
