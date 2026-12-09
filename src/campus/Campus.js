@@ -438,11 +438,11 @@ export class Campus {
     if (!this.baseCache) this.baseCache = new Map();
     let range = this.baseCache.get(building.id);
     if (!range) {
-      const points = [];
+      const rings = [];
       for (const part of building.parts || (building.polygon ? [[building.polygon]] : [])) {
-        points.push(...part[0]);
+        if (part[0] && part[0].length >= 3) rings.push(part[0]);
       }
-      range = footprintRange(points);
+      range = footprintRange(rings);
       this.baseCache.set(building.id, range);
     }
     return range;
@@ -514,10 +514,11 @@ export class Campus {
     shape.closePath();
 
     let geometry = new THREE.ShapeGeometry(shape);
-    // 校内坡面打开时，地面要跟着地形走：先细分到 30m 以内（与 DTM 网格同量级），
-    // 否则只有轮廓顶点会抬升，中间的大三角会切进地里。合并顶点让法线平滑，避免三角面片感
+    // 校内坡面打开时，地面要跟着地形走：先细分到 12m 以内（与道路细分同量级），
+    // 否则只有轮廓顶点会抬升，中间的大三角会切进地里，也会把路面盖住。
+    // 合并顶点让法线平滑，避免三角面片感
     if (isCampusSlope()) {
-      geometry = new TessellateModifier(30, 12).modify(geometry);
+      geometry = new TessellateModifier(12, 14).modify(geometry);
       geometry.deleteAttribute('uv');
       geometry.deleteAttribute('normal');
       geometry = mergeVertices(geometry, 1e-4);

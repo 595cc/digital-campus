@@ -39,7 +39,8 @@ HILLS = [
 EDGE = 50.0        # 包围盒边缘渐隐宽度
 TREE_R = 35.0      # 林地密度统计半径
 TREE_LO, TREE_HI = 3.0, 10.0   # 35m 内树棵数 → 掩膜 smoothstep
-PLATFORM_MARGIN = 47.0         # 与 DTM 平台外扩（1.5 格）保持一致
+PLATFORM_FLAT = 24.0    # 平台形状外这么宽以内整块水平（要 >= 插值半径 22.3m）
+PLATFORM_BLEND = 47.0   # 再往外这么宽过渡到周围地形（1.5 格，过渡带留在平台外）
 
 
 def load_dtm():
@@ -60,23 +61,45 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def in_platform(x, z, land):
-    """点是否落在水体/田径场/球场平台内（含外扩），平台要保持水平。"""
+def platform_distances(land, xs, zs):
+    """每个平台（水体/田径场/球场）→ 网格点到该平台形状的距离（形状内为 0）。
+
+    平台要整块水平：距离 <= PLATFORM_FLAT 内取同一标高，PLATFORM_FLAT~PLATFORM_BLEND
+    过渡到周围地形（过渡带在平台外，平台的边角才不会被地面顶起来）。
+    球场按多边形算距离；水体/田径场用外接圆（它们的抬升本来就接近 0）。
+    """
+    X, Z = np.meshgrid(xs, zs)
+    out = []
     for pond in land.get('water', []):
-        r = max(pond['width'], pond['depth']) / 2 + PLATFORM_MARGIN
-        if (x - pond['x']) ** 2 + (z - pond['z']) ** 2 <= r * r:
-            return True
+        r = max(pond['width'], pond['depth']) / 2
+        out.append(('水体', np.maximum(0.0, np.hypot(X - pond['x'], Z - pond['z']) - r)))
     for track in land.get('tracks', []):
-        r = max(track['width'], track['depth']) / 2 + PLATFORM_MARGIN
-        if (x - track['x']) ** 2 + (z - track['z']) ** 2 <= r * r:
-            return True
+        r = max(track['width'], track['depth']) / 2
+        out.append(('田径场', np.maximum(0.0, np.hypot(X - track['x'], Z - track['z']) - r)))
     for court in land.get('courts', []):
         poly = np.array(court['polygon'], dtype=float)
-        cx, cz = poly[:, 0].mean(), poly[:, 1].mean()
-        r = np.max(np.hypot(poly[:, 0] - cx, poly[:, 1] - cz)) + PLATFORM_MARGIN
-        if (x - cx) ** 2 + (z - cz) ** 2 <= r * r:
-            return True
-    return False
+        out.append((court['id'], distance_to_polygon(X, Z, poly)))
+    return out
+
+
+def distance_to_polygon(X, Z, poly):
+    """网格点到多边形的距离（内部为 0）。"""
+    d = np.full(X.shape, np.inf)
+    n = len(poly)
+    for i in range(n):
+        ax, az = poly[i]
+        bx, bz = poly[(i + 1) % n]
+        dx, dz = bx - ax, bz - az
+        t = np.clip(((X - ax) * dx + (Z - az) * dz) / (dx * dx + dz * dz or 1.0), 0.0, 1.0)
+        d = np.minimum(d, np.hypot(X - (ax + t * dx), Z - (az + t * dz)))
+    inside = np.zeros(X.shape, dtype=bool)
+    for i in range(n):
+        ax, az = poly[i]
+        bx, bz = poly[(i + 1) % n]
+        cond = (az > Z) != (bz > Z)
+        cross = (bx - ax) * (Z - az) / (bz - az) + ax
+        inside ^= cond & (X < cross)
+    return np.where(inside, 0.0, d)
 
 
 def main():
@@ -97,11 +120,6 @@ def main():
         count[j] = (d <= TREE_R).sum(axis=1)
     tree_mask = smoothstep(TREE_LO, TREE_HI, count)
 
-    platform = np.zeros((nz, nx), dtype=bool)
-    for j in range(nz):
-        for i in range(nx):
-            platform[j, i] = in_platform(xs[i], zs[j], land)
-
     bbox = np.zeros((nz, nx))
     for name, bx0, bx1, bz0, bz1 in HILLS:
         dx = np.minimum(X - bx0, bx1 - X)
@@ -109,17 +127,34 @@ def main():
         inside = np.minimum(dx, dz)
         bbox = np.maximum(bbox, smoothstep(0.0, EDGE, inside))
 
-    mask = np.maximum(tree_mask, platform.astype(float)) * bbox
-    hill = np.maximum(0.0, res) * mask
+    # 林地：真实起伏 × 林地掩膜 × 包围盒
+    forest = np.maximum(0.0, res) * tree_mask * bbox
 
     # 3x3 二项式平滑，去掉掩膜在 31.5m 网格上的台阶
     k = np.array([1.0, 2.0, 1.0]) / 4.0
-    pad = np.pad(hill, 1, mode='edge')
-    blur = np.zeros_like(hill)
+    pad = np.pad(forest, 1, mode='edge')
+    blur = np.zeros_like(forest)
     for a in range(3):
         for b in range(3):
             blur += k[a] * k[b] * pad[a:a + nz, b:b + nx]
-    hill = np.maximum(0.0, blur)
+    forest = np.maximum(0.0, blur)
+
+    # 平台：形状 + FLAT 内整块水平（绝对标高取 DTM 中位数），FLAT~BLEND 过渡到周围地形。
+    # 平台不受包围盒约束——球场台地跨在两山之间的谷线上，砍掉一半会把球场压成斜的。
+    weight = np.ones((nz, nx))      # 1 = 纯地形，0 = 纯平台标高
+    terrace = np.zeros((nz, nx))
+    for name, dist in platform_distances(land, xs, zs):
+        near = dist <= PLATFORM_FLAT
+        if not near.any():
+            continue
+        level = float(np.median(dtm[near]))
+        lift = np.maximum(0.0, level - plane)
+        w = smoothstep(PLATFORM_FLAT, PLATFORM_BLEND, dist)
+        terrace = np.where(w < weight, lift, terrace)
+        weight = np.minimum(weight, w)
+        print('  平台 %-6s 平格 %3d  标高 %+6.1fm  平区抬升 %4.1f ~ %4.1fm'
+              % (name, int(near.sum()), level, lift[near].min(), lift[near].max()))
+    hill = forest * weight + terrace * (1.0 - weight)
 
     out = os.path.join(ROOT, 'src', 'campus', 'campusHills.js')
     b64 = base64.b64encode(np.round(hill * 10).astype('<i2').tobytes()).decode('ascii')
@@ -145,7 +180,7 @@ def main():
               % (name, sub.max(), xs[ii], zs[jj], int((sub > 1).sum()), (sub > 1).sum() * step * step))
     print('  树密度：35m 内树棵数 中位 %.0f  最大 %.0f；林地掩膜占比 %.1f%%'
           % (np.median(count), count.max(), 100 * (tree_mask > 0.5).mean()))
-    print('  平台格 %d' % int(platform.sum()))
+    print('  平台格 %d' % int((weight < 0.5).sum()))
 
     print('\n== 抬升字符图（校内，北在上，x 向右，每格 40m；. <0.5m，1=2m … 9>=16m） ==')
     chars = '.123456789'

@@ -146,17 +146,51 @@ export function heightAt(x, z) {
   return inside + (dem - inside) * s;
 }
 
-// 轮廓点 [[x,z],...] 上的地形高差范围：max 作建筑地坪，min 用于勒脚下沿
-export function footprintRange(points) {
+// 轮廓点 [[x,z],...] 上的地形高差范围：max 作建筑地坪，min 用于勒脚下沿。
+// rings 为一个或多个外轮廓环；除轮廓顶点外，内部再按 6m 补采样——
+// 山丘最高点落在楼内部时，只取轮廓顶点会低估地坪，楼的下半截就被地面埋掉。
+export function footprintRange(rings) {
   let min = Infinity;
   let max = -Infinity;
-  for (const [x, z] of points) {
+  const consider = (x, z) => {
     const h = heightAt(x, z);
     if (h < min) min = h;
     if (h > max) max = h;
+  };
+  for (const ring of rings) {
+    if (!ring || ring.length < 3) continue;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const [x, z] of ring) {
+      consider(x, z);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    const STEP = 6;
+    for (let z = z0 + STEP; z < z1; z += STEP) {
+      for (let x = x0 + STEP; x < x1; x += STEP) {
+        if (pointInRing(x, z, ring)) consider(x, z);
+      }
+    }
   }
   if (!Number.isFinite(max)) return { min: 0, max: 0 };
   return { min, max };
+}
+
+function pointInRing(x, z, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const zi = ring[i][1];
+    const xj = ring[j][0];
+    const zj = ring[j][1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 // 把贴地几何体的顶点按地形抬高（在世界空间位移，再换算回局部坐标，任意朝向都适用）。

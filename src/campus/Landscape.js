@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import data from '../../_ref/landscape-v2.json';
 import { COLORS } from '../core/Config.js';
-import { heightAt, drapeGeometry } from './Terrain.js';
+import { heightAt, drapeGeometry, isCampusSlope } from './Terrain.js';
 
 // 道路、水体、田径场、树木
 export class Landscape {
@@ -36,22 +36,30 @@ export class Landscape {
         const nx = (-dz / len) * half;
         const nz = (dx / len) * half;
 
-        // 每段一个四边形，接缝处轻微重叠，效果足够
-        positions.push(
-          ax + nx, 0, az + nz,
-          bx + nx, 0, bz + nz,
-          ax - nx, 0, az - nz,
-          bx + nx, 0, bz + nz,
-          bx - nx, 0, bz - nz,
-          ax - nx, 0, az - nz
-        );
+        // 坡面模式下按 12m 细分：否则长路段只抬两端，中间一段会切进山丘里被地面盖住
+        const steps = isCampusSlope() ? Math.max(1, Math.ceil(len / 12)) : 1;
+        for (let s = 0; s < steps; s++) {
+          const x0 = ax + (dx * s) / steps;
+          const z0 = az + (dz * s) / steps;
+          const x1 = ax + (dx * (s + 1)) / steps;
+          const z1 = az + (dz * (s + 1)) / steps;
+          positions.push(
+            x0 + nx, 0, z0 + nz,
+            x1 + nx, 0, z1 + nz,
+            x0 - nx, 0, z0 - nz,
+            x1 + nx, 0, z1 + nz,
+            x1 - nx, 0, z1 - nz,
+            x0 - nx, 0, z0 - nz
+          );
+        }
       }
 
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.y = 0.22;
+      // 坡面模式下再抬 4cm：地面是 12m 三角面线性插值，路面按顶点取高，贴合留点余量
+      mesh.position.y = isCampusSlope() ? 0.26 : 0.22;
       mesh.receiveShadow = true;
       drapeGeometry(geometry, mesh);
       this.group.add(mesh);
