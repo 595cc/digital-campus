@@ -28,4 +28,11 @@ export class Orbit {
   update() {
     this.controls.update();
   }
+
+  // 直接指定机位与目标点（?cam=px,py,pz,tx,ty,tz）
+  setCamera(px, py, pz, tx, ty, tz) {
+    this.camera.position.set(px, py, pz);
+    this.controls.target.set(tx, ty, tz);
+    this.controls.update();
+  }
 }

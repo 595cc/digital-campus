@@ -43,6 +43,20 @@ body {
   border-color: rgba(120, 180, 255, 0.55);
 }
 
+#terrain-status {
+  position: fixed;
+  top: 64px;
+  right: 20px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(16, 22, 29, 0.72);
+  color: #8fa2b5;
+  font-family: system-ui, 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
 #info-card {
   position: fixed;
   left: 24px;

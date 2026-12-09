@@ -6,7 +6,7 @@ import { Campus } from '../campus/Campus.js';
 import { Landscape } from '../campus/Landscape.js';
 import { Labels } from '../campus/Labels.js';
 import { Gate } from '../campus/Gate.js';
-import { buildTerrain } from '../campus/Terrain.js';
+import { buildTerrain, isTerrainEnabled, isCampusSlope } from '../campus/Terrain.js';
 import { mergeStatic } from '../campus/mergeStatic.js';
 
 const KIND_LABELS = {
@@ -64,12 +64,14 @@ export class App {
     );
 
     this.orbit = new Orbit(this.camera, this.canvas, this.campus.bounds);
+    this.applyCameraParam();
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
     this.pointerDown = null;
     this.bindPicking();
     this.bindLabelToggle();
+    this.bindTerrainStatus();
 
     window.addEventListener('resize', () => this.resize());
   }
@@ -111,6 +113,23 @@ export class App {
       button.classList.toggle('on', next);
       this.labels.setVisible(next);
     });
+  }
+
+  // 右上角显示当前地形模式，方便确认预览开关是否生效
+  bindTerrainStatus() {
+    const el = document.getElementById('terrain-status');
+    if (!el) return;
+    if (!isTerrainEnabled()) el.textContent = '地形：关闭（平地）';
+    else if (isCampusSlope()) el.textContent = '地形：校外起伏 + 校内坡面（东高西低 2.7%）';
+    else el.textContent = '地形：校外起伏 · 校内平整';
+  }
+
+  // ?cam=px,py,pz,tx,ty,tz 指定初始机位（可分享的视角链接）
+  applyCameraParam() {
+    const cam = new URLSearchParams(window.location.search).get('cam');
+    if (!cam) return;
+    const v = cam.split(',').map(Number);
+    if (v.length === 6 && v.every(Number.isFinite)) this.orbit.setCamera(...v);
   }
 
   pick(event) {
