@@ -421,6 +421,10 @@ export class Campus {
   // 跨坡的楼再补一段勒脚，向下延伸到最低地形点以下，避免悬空。地形关闭时整段跳过。
   applyTerrain() {
     if (!isTerrainEnabled()) return;
+    // 模块用 group 偏移定位（如立美楼 group.position = 楼中心），而此时场景还没渲染过，
+    // 父级 matrixWorld 还是单位阵：不先刷新，setFromObject 拿到的是网格的局部中心（≈原点），
+    // buildingAt 就会认成原点附近的那栋楼，楼被按别人的地坪抬 —— 直接陷进地里。
+    this.group.updateMatrixWorld(true);
     const box = new THREE.Box3();
     const center = new THREE.Vector3();
     for (const mesh of this.meshes) {

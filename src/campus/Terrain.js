@@ -149,12 +149,18 @@ export function heightAt(x, z) {
 // 轮廓点 [[x,z],...] 上的地形高差范围：max 作建筑地坪，min 用于勒脚下沿。
 // rings 为一个或多个外轮廓环；除轮廓顶点外，内部再按 6m 补采样——
 // 山丘最高点落在楼内部时，只取轮廓顶点会低估地坪，楼的下半截就被地面埋掉。
+// 轮廓外 8m 一圈只参与 max：墙根外的地面只要比楼板高，楼看起来就是陷在土里。
+const RING_MAX = 8;
 export function footprintRange(rings) {
   let min = Infinity;
   let max = -Infinity;
   const consider = (x, z) => {
     const h = heightAt(x, z);
     if (h < min) min = h;
+    if (h > max) max = h;
+  };
+  const considerMax = (x, z) => {
+    const h = heightAt(x, z);
     if (h > max) max = h;
   };
   for (const ring of rings) {
@@ -171,14 +177,29 @@ export function footprintRange(rings) {
       if (z > z1) z1 = z;
     }
     const STEP = 6;
-    for (let z = z0 + STEP; z < z1; z += STEP) {
-      for (let x = x0 + STEP; x < x1; x += STEP) {
+    for (let z = z0 - RING_MAX; z <= z1 + RING_MAX; z += STEP) {
+      for (let x = x0 - RING_MAX; x <= x1 + RING_MAX; x += STEP) {
         if (pointInRing(x, z, ring)) consider(x, z);
+        else if (distanceToRing(x, z, ring) <= RING_MAX) considerMax(x, z);
       }
     }
   }
   if (!Number.isFinite(max)) return { min: 0, max: 0 };
   return { min, max };
+}
+
+function distanceToRing(x, z, ring) {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const ax = ring[j][0];
+    const az = ring[j][1];
+    const dx = ring[i][0] - ax;
+    const dz = ring[i][1] - az;
+    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(x - (ax + t * dx), z - (az + t * dz));
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 function pointInRing(x, z, ring) {

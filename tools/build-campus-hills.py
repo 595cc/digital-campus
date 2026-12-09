@@ -195,13 +195,18 @@ def main():
         print('  平台 %-6s 平格 %3d  标高 %+6.1fm  平区抬升 %4.1f ~ %4.1fm'
               % (name, int(near.sum()), level, lift[near].min(), lift[near].max()))
 
-    # 建在山上的楼：地坪跟着山一起抬（不受包围盒与林地掩膜约束）
+    # 建在山上的楼：地坪跟着山一起抬（不受包围盒与林地掩膜约束）。
+    # 楼坪必须整块水平、并且压过相邻平台台地：立美楼/琴房的轮廓东侧压在球场台地的斜坡上，
+    # 楼板取轮廓内最高点、东侧地面又比楼板高，楼就半截埋在土里。
+    # 做法：楼坪标高与平区内已有的台地标高取齐（取高者），平区内硬覆盖为同一标高。
     for bid, name, dist, level in pads:
         near = dist <= PLATFORM_FLAT
+        if near.any():
+            level = max(level, float((plane[near] + terrace[near]).max()))
         lift = np.maximum(0.0, level - plane)
         w = smoothstep(PLATFORM_FLAT, PAD_BLEND, dist)
-        terrace = np.where(w < weight, lift, terrace)
-        weight = np.minimum(weight, w)
+        terrace = np.where(near, lift, np.where(w < weight, lift, terrace))
+        weight = np.where(near, 0.0, np.minimum(weight, w))
         print('  楼坪 %-6s 平格 %3d  标高 %+6.1fm  平区抬升 %4.1f ~ %4.1fm'
               % (bid + ' ' + name, int(near.sum()), level, lift[near].min(), lift[near].max()))
 
