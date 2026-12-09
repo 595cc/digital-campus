@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { TERRAIN_B64, TERRAIN_N, TERRAIN_SIZE } from './terrainData.js';
+import {
+  TERRAIN_B64,
+  TERRAIN_N,
+  TERRAIN_SIZE,
+  TERRAIN_CAMPUS_PLANE,
+} from './terrainData.js';
 
 // ── 地形高度场 ──────────────────────────────────────────────────────────────
 // 场景坐标 (x 东, z 南, 1 单位 = 1m) -> 相对原点（旧田径场中心）的海拔差。
@@ -52,6 +57,12 @@ function demAt(x, z) {
   return ((h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v) / 10;
 }
 
+// 校内地面：稳健平面拟合（tools/build-terrain.py 生成），相对原点
+const [PLANE_A, PLANE_B, PLANE_C] = TERRAIN_CAMPUS_PLANE;
+function campusAt(x, z) {
+  return PLANE_A + PLANE_B * x + PLANE_C * z;
+}
+
 // 到校园边界的有符号距离：校内为负，校外为正
 function signedDistance(x, z) {
   if (!boundary) return Infinity;
@@ -90,30 +101,56 @@ export function isTerrainEnabled() {
   return enabled;
 }
 
-// 场景坐标 -> 地形高度（米）。未启用时恒为 0。
-export function heightAt(x, z) {
-  if (!enabled) return 0;
-  const h = demAt(x, z);
-  if (!flattenCampus || !boundary) return h;
-  const d = signedDistance(x, z);
-  if (d <= 0) return 0;
-  const t = Math.min(1, d / BAND);
-  return h * t * t * (3 - 2 * t);
+// 校内坡面是否打开（?terrain=campus）
+export function isCampusSlope() {
+  return enabled && !flattenCampus;
 }
 
-// 把贴地几何体的顶点按地形抬高。object 只允许平移 + 绕 Y 旋转（地面层都满足）。
-export function drapeGeometry(geometry, object) {
+// 场景坐标 -> 地形高度（米）。未启用时恒为 0。
+//   默认（校内压平）：校内 0，校外 260m 过渡到 DEM。
+//   校内坡面（?terrain=campus）：校内用稳健平面拟合（东西 2.7%、南北 0.7%），
+//     边界外过渡到 DEM。30m DSM 在校内被建筑污染，不能直接当校内地面用。
+export function heightAt(x, z) {
+  if (!enabled) return 0;
+  const dem = demAt(x, z);
+  const d = boundary ? signedDistance(x, z) : Infinity;
+  const inside = flattenCampus ? 0 : campusAt(x, z);
+  if (d <= 0) return inside;
+  const t = Math.min(1, d / BAND);
+  const s = t * t * (3 - 2 * t);
+  return inside + (dem - inside) * s;
+}
+
+// 轮廓点 [[x,z],...] 上的地形高差范围：max 作建筑地坪，min 用于勒脚下沿
+export function footprintRange(points) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const [x, z] of points) {
+    const h = heightAt(x, z);
+    if (h < min) min = h;
+    if (h > max) max = h;
+  }
+  if (!Number.isFinite(max)) return { min: 0, max: 0 };
+  return { min, max };
+}
+
+// 把贴地几何体的顶点按地形抬高（在世界空间位移，再换算回局部坐标，任意朝向都适用）。
+// base：已经整体抬过的基准高度（门体这类「结构整体水平、地面单独贴合」的情况用）。
+export function drapeGeometry(geometry, object, base = 0) {
   if (!enabled) return geometry;
   const position = geometry.attributes.position;
   if (object) object.updateWorldMatrix(true, false);
-  const e = object ? object.matrixWorld.elements : null;
+  const matrix = object ? object.matrixWorld : null;
+  const inverse = matrix ? new THREE.Matrix4().copy(matrix).invert() : null;
+  const v = new THREE.Vector3();
   for (let i = 0; i < position.count; i++) {
-    const lx = position.getX(i);
-    const lz = position.getZ(i);
-    const wx = e ? e[0] * lx + e[8] * lz + e[12] : lx;
-    const wz = e ? e[2] * lx + e[10] * lz + e[14] : lz;
-    const h = heightAt(wx, wz);
-    if (h !== 0) position.setY(i, position.getY(i) + h);
+    v.fromBufferAttribute(position, i);
+    if (matrix) v.applyMatrix4(matrix);
+    const h = heightAt(v.x, v.z) - base;
+    if (h === 0) continue;
+    v.y += h;
+    if (inverse) v.applyMatrix4(inverse);
+    position.setXYZ(i, v.x, v.y, v.z);
   }
   position.needsUpdate = true;
   geometry.computeVertexNormals();

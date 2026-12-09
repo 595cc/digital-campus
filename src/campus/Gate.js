@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import nameTextureUrl from './assets/gate-name.png';
+import { heightAt, drapeGeometry, isTerrainEnabled } from './Terrain.js';
 
 // ── 北门实测尺寸 ────────────────────────────────────────────────────────────
 // 量测方法：gate-02.jpg（5184×3456）门楣上 20 个等距灯箱当"尺子"做射影标定
@@ -34,7 +35,11 @@ const PIER_OUTER = G.opening / 2 + G.pierW;
 export class Gate {
   constructor(scene, { x = 42, z = -482 } = {}) {
     this.group = new THREE.Group();
-    this.group.position.set(x, 0, z);
+    // 门体保持水平：整体抬到门区（门楣两端 ±17m）地面最高点，低的一侧由 1.2m 勒脚吸收
+    const base = isTerrainEnabled()
+      ? Math.max(heightAt(x - 17, z - 2), heightAt(x + 17, z - 2), heightAt(x - 17, z + 2), heightAt(x + 17, z + 2))
+      : 0;
+    this.group.position.set(x, base, z);
     scene.add(this.group);
 
     this.stoneTexture = makeStoneTexture();
@@ -271,6 +276,15 @@ export class Gate {
     // 草坪中间是修剪绿篱（正面照：绿篱长 ≈ 景观石长 × 1.47 ≈ 20m），景观石坐落其中
     this.addBox(25, 0.06, 8, this.lawn, -0.5, 0.21, -23.5, { cast: false });
     this.addBox(20, 0.9, 2.5, this.hedge, -0.5, 0.45, -24.25);
+    for (const object of this.group.children.slice(-2)) {
+      drapeGeometry(object.geometry, object, this.group.position.y);
+    }
+  }
+
+  // 门区局部坐标 (x,z) 处相对门体基准的地面高差
+  groundAt(x, z) {
+    if (!isTerrainEnabled()) return 0;
+    return heightAt(this.group.position.x + x, this.group.position.z + z) - this.group.position.y;
   }
 
   // 铺装面：按局部 (x,z) 轮廓生成水平面
@@ -281,6 +295,7 @@ export class Gate {
     mesh.position.y = 0.18;
     mesh.receiveShadow = true;
     this.group.add(mesh);
+    drapeGeometry(mesh.geometry, mesh, this.group.position.y);
   }
 
   // 分格带：轴对齐矩形，x0<x1、z0<z1
@@ -290,6 +305,7 @@ export class Gate {
     mesh.position.set((x0 + x1) / 2, 0.2, (z0 + z1) / 2);
     mesh.receiveShadow = true;
     this.group.add(mesh);
+    drapeGeometry(mesh.geometry, mesh, this.group.position.y);
   }
 
   // ── 门内红色伸缩门（两侧各一段，中间留车行道）────────────────────────────
@@ -314,7 +330,7 @@ export class Gate {
   // 实测（正面照，按分格带 8m 定标尺）：石长约 13.6m、露出绿篱约 1.8m、石顶约 2.7m
   buildStone() {
     const stone = new THREE.Group();
-    stone.position.set(-0.5, 0, -24.15); // 石面（朝北）位于此，与绿化带同轴
+    stone.position.set(-0.5, this.groundAt(-0.5, -24.15), -24.15); // 石面（朝北）位于此，与绿化带同轴
     this.group.add(stone);
     this.stone = stone;
 
@@ -404,7 +420,9 @@ export class Gate {
   buildLions() {
     for (const side of [-1, 1]) {
       const lion = makeLion(this.whiteStone);
-      lion.position.set(side * (G.opening / 2 + G.pierW / 2), 0.1, -(HALF_DEPTH + 1.5));
+      const lx = side * (G.opening / 2 + G.pierW / 2);
+      const lz = -(HALF_DEPTH + 1.5);
+      lion.position.set(lx, 0.1 + this.groundAt(lx, lz), lz);
       this.group.add(lion);
     }
   }
@@ -413,7 +431,8 @@ export class Gate {
   buildPalms() {
     for (const side of [-1, 1]) {
       const palm = makeSago();
-      palm.position.set(-0.5 + side * 10.6, 0.1, -24.6);
+      const px = -0.5 + side * 10.6;
+      palm.position.set(px, 0.1 + this.groundAt(px, -24.6), -24.6);
       this.group.add(palm);
     }
   }

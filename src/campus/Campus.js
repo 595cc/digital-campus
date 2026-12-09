@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import data from '../../_ref/buildings-v2.json';
 // 逐栋屋顶真实颜色：tools/sample-roof-colors.ps1 从卫星影像采样
 import roofColors from '../../_ref/building-colors.json';
@@ -22,7 +23,7 @@ import { Dormitory } from './Dormitory.js';
 import { TrainingCenter } from './TrainingCenter.js';
 import { createMassing } from './Massing.js';
 import { mergeStatic } from './mergeStatic.js';
-import { initTerrain, heightAt, drapeGeometry } from './Terrain.js';
+import { initTerrain, heightAt, drapeGeometry, footprintRange, isTerrainEnabled, isCampusSlope } from './Terrain.js';
 
 const ROOF_COLOR_BY_ID = new Map(roofColors.map((c) => [c.id, c.hex]));
 
@@ -53,6 +54,7 @@ export class Campus {
     this.addBoundaryFill();
     this.addBuildings();
     this.addBoundaryLine();
+    this.applyTerrain();
     this.buildPickProxies();
 
     this.bounds = this.computeBounds();
@@ -63,6 +65,7 @@ export class Campus {
   buildPickProxies() {
     this.pickProxies = [];
     const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const baseY = isTerrainEnabled() ? (building) => this.baseOf(building).max : () => 0;
 
     for (const building of data.buildings) {
       const height = building.height || (building.floors || 1) * 3.3;
@@ -92,6 +95,7 @@ export class Campus {
         const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
         geometry.rotateX(-Math.PI / 2);
         const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.y = baseY(building);
         mesh.visible = false;
         mesh.userData = building;
         this.group.add(mesh);
@@ -412,6 +416,94 @@ export class Campus {
     }
   }
 
+  // 建筑贴地：每栋楼取轮廓上的最高地形点作地坪，把该楼的网格整体抬到地坪高度；
+  // 跨坡的楼再补一段勒脚，向下延伸到最低地形点以下，避免悬空。地形关闭时整段跳过。
+  applyTerrain() {
+    if (!isTerrainEnabled()) return;
+    const box = new THREE.Box3();
+    const center = new THREE.Vector3();
+    for (const mesh of this.meshes) {
+      box.setFromObject(mesh);
+      box.getCenter(center);
+      const building = this.buildingAt(center.x, center.z);
+      if (!building) continue;
+      mesh.position.y += this.baseOf(building).max;
+    }
+    this.buildPlinths();
+  }
+
+  // 每栋楼的地形高差范围（按 id 缓存）
+  baseOf(building) {
+    if (!this.baseCache) this.baseCache = new Map();
+    let range = this.baseCache.get(building.id);
+    if (!range) {
+      const points = [];
+      for (const part of building.parts || (building.polygon ? [[building.polygon]] : [])) {
+        points.push(...part[0]);
+      }
+      range = footprintRange(points);
+      this.baseCache.set(building.id, range);
+    }
+    return range;
+  }
+
+  // 点落在哪栋楼的轮廓里；都不在就取最近的
+  buildingAt(x, z) {
+    let best = null;
+    let bestDistance = Infinity;
+    for (const building of data.buildings) {
+      for (const part of building.parts || (building.polygon ? [[building.polygon]] : [])) {
+        const outer = part[0];
+        if (!outer || outer.length < 3) continue;
+        if (pointInPolygon(x, z, outer)) return building;
+        const d = distanceToPolygon(x, z, outer);
+        if (d < bestDistance) {
+          bestDistance = d;
+          best = building;
+        }
+      }
+    }
+    return best;
+  }
+
+  buildPlinths() {
+    const material = new THREE.MeshStandardMaterial({ color: 0x9a9f9c, roughness: 0.95 });
+    for (const building of data.buildings) {
+      const { min, max } = this.baseOf(building);
+      if (max - min < 0.05) continue;
+
+      for (const part of building.parts || (building.polygon ? [[building.polygon]] : [])) {
+        const [outer, ...holes] = part;
+        if (!outer || outer.length < 3) continue;
+
+        const shape = new THREE.Shape();
+        outer.forEach(([x, z], index) => {
+          if (index === 0) shape.moveTo(x, -z);
+          else shape.lineTo(x, -z);
+        });
+        shape.closePath();
+        for (const hole of holes) {
+          const path = new THREE.Path();
+          hole.forEach(([x, z], index) => {
+            if (index === 0) path.moveTo(x, -z);
+            else path.lineTo(x, -z);
+          });
+          path.closePath();
+          shape.holes.push(path);
+        }
+
+        const bottom = min - 0.6;
+        const geometry = new THREE.ExtrudeGeometry(shape, { depth: max - bottom, bevelEnabled: false });
+        geometry.rotateX(-Math.PI / 2);
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.y = bottom;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+      }
+    }
+  }
+
   addBoundaryFill() {
     const shape = new THREE.Shape();
     data.meta.boundary_m.forEach(([x, z], index) => {
@@ -420,7 +512,10 @@ export class Campus {
     });
     shape.closePath();
 
-    const geometry = new THREE.ShapeGeometry(shape);
+    let geometry = new THREE.ShapeGeometry(shape);
+    // 校内坡面打开时，地面要跟着地形走：先细分到 45m 以内，
+    // 否则只有轮廓顶点会抬升，中间的大三角会切进地里
+    if (isCampusSlope()) geometry = new TessellateModifier(45, 12).modify(geometry);
     geometry.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(
       geometry,
@@ -460,6 +555,32 @@ export class Campus {
   }
 }
 
+function pointInPolygon(x, z, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0];
+    const zi = poly[i][1];
+    const xj = poly[j][0];
+    const zj = poly[j][1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToPolygon(x, z, poly) {
+  let min = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0];
+    const zi = poly[i][1];
+    const dx = poly[j][0] - xi;
+    const dz = poly[j][1] - zi;
+    const t = Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(x - (xi + t * dx), z - (zi + t * dz));
+    if (d < min) min = d;
+  }
+  return min;
+}
+
 function polygonArea(poly) {
   let area = 0;
   for (let i = 0; i < poly.length; i++) {
@@ -474,16 +595,6 @@ function polygonBounds(poly) {
   const xs = poly.map((p) => p[0]);
   const zs = poly.map((p) => p[1]);
   return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-}
-
-function pointInPolygon(x, z, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, zi] = poly[i];
-    const [xj, zj] = poly[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 function edgeDistance(x, z, poly) {

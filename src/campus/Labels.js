@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import data from '../../_ref/buildings-v2.json';
+import { heightAt } from './Terrain.js';
 
 // 楼名标签：Sprite 始终面向相机，屏幕尺寸固定，按相机距离淡出
 export class Labels {
@@ -11,7 +12,11 @@ export class Labels {
     for (const building of data.buildings) {
       if (!building.name) continue;
       const sprite = makeLabelSprite(building.name);
-      sprite.position.set(building.x, (building.height || 15) + 10, building.z);
+      sprite.position.set(
+        building.x,
+        (building.height || 15) + 10 + heightAt(building.x, building.z),
+        building.z
+      );
       this.group.add(sprite);
       this.items.push(sprite);
     }
