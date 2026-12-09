@@ -6,6 +6,7 @@ import { Campus } from '../campus/Campus.js';
 import { Landscape } from '../campus/Landscape.js';
 import { Labels } from '../campus/Labels.js';
 import { Gate } from '../campus/Gate.js';
+import { mergeStatic } from '../campus/mergeStatic.js';
 
 const KIND_LABELS = {
   dormitory: '宿舍',
@@ -46,6 +47,11 @@ export class App {
     this.gate = new Gate(this.scene, { x: 42, z: -482 });
     this.addGround(this.campus.bounds.center);
     this.addLights(this.campus.bounds.center);
+
+    // 所有静态内容建完后统一合批：draw call 由网格数降到渲染状态数
+    const mergeStart = performance.now();
+    this.batches = mergeStatic(this.scene);
+    this.mergeMs = Math.round(performance.now() - mergeStart);
 
     this.camera = new THREE.PerspectiveCamera(
       CAMERA.fov,
@@ -109,7 +115,7 @@ export class App {
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.campus.meshes, false);
+    const hits = this.raycaster.intersectObjects(this.campus.pickProxies, false);
     for (const hit of hits) {
       if (hit.object.userData && hit.object.userData.id) return hit.object.userData;
     }

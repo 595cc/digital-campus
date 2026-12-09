@@ -50,20 +50,51 @@ export class Campus {
     this.addBoundaryFill();
     this.addBuildings();
     this.addBoundaryLine();
-    this.mergeStaticMeshes();
+    this.buildPickProxies();
 
     this.bounds = this.computeBounds();
   }
 
-  // 性能：把「同材质 + 同建筑」的静态网格合并，draw call 由万级降到百级；
-  // 合并后重建拾取列表，userData 仍指向原建筑，点击信息不变
-  mergeStaticMeshes() {
-    mergeStatic(this.group);
-    this.meshes = [];
-    this.group.traverse((object) => {
-      if (!object.isMesh && !object.isInstancedMesh) return;
-      if (object.userData && object.userData.id) this.meshes.push(object);
-    });
+  // 拾取代理：每栋楼一个不可见的「轮廓 × 层高」棱柱。全场景合批后场景里不再有逐栋网格，
+  // 点击命中代理即取该楼信息；代理不参与渲染（visible = false），但射线检测依然生效。
+  buildPickProxies() {
+    this.pickProxies = [];
+    const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
+    for (const building of data.buildings) {
+      const height = building.height || (building.floors || 1) * 3.3;
+      const parts = building.parts || (building.polygon ? [[building.polygon]] : []);
+
+      for (const part of parts) {
+        const [outer, ...holes] = part;
+        if (!outer || outer.length < 3) continue;
+
+        const shape = new THREE.Shape();
+        outer.forEach(([x, z], index) => {
+          if (index === 0) shape.moveTo(x, -z);
+          else shape.lineTo(x, -z);
+        });
+        shape.closePath();
+
+        for (const hole of holes) {
+          const path = new THREE.Path();
+          hole.forEach(([x, z], index) => {
+            if (index === 0) path.moveTo(x, -z);
+            else path.lineTo(x, -z);
+          });
+          path.closePath();
+          shape.holes.push(path);
+        }
+
+        const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+        geometry.rotateX(-Math.PI / 2);
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.visible = false;
+        mesh.userData = building;
+        this.group.add(mesh);
+        this.pickProxies.push(mesh);
+      }
+    }
   }
 
   addBuildings() {
