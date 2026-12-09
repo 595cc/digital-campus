@@ -35,6 +35,8 @@ export class App {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(COLORS.background);
+    // 大气雾：颜色与背景一致，让远处地形融进天空；near 每帧按相机到校区的距离重算，校园本身不受影响
+    this.scene.fog = new THREE.Fog(COLORS.background, 2000, 4600);
 
     // 程序化环境贴图，为后续 PBR 材质提供柔和反射
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -170,8 +172,18 @@ export class App {
     this.renderer.setAnimationLoop(() => {
       this.orbit.update();
       this.labels.update(this.camera);
+      this.updateFog();
       this.renderer.render(this.scene, this.camera);
     });
+  }
+
+  // 雾的起点跟着相机走：相机离校区越远，雾越晚开始，保证校园永远在雾外
+  updateFog() {
+    const fog = this.scene.fog;
+    if (!fog) return;
+    const distance = this.camera.position.distanceTo(this.campus.bounds.center);
+    fog.near = Math.max(1300, distance + 700);
+    fog.far = fog.near + 2600;
   }
 
   resize() {

@@ -7,8 +7,8 @@ import { TERRAIN_B64, TERRAIN_N, TERRAIN_SIZE } from './terrainData.js';
 // 数据：terrainData.js（AWS Terrarium 瓦片，Copernicus/SRTM 30m DSM），
 //       配准见 _ref/georef.json（原点 WGS-84 29.654973, 115.994300，正北朝上）。
 //
-// 现状：地形默认关闭，heightAt() 恒返回 0 —— 场景与改动前逐像素一致。
-//       打开后：校外按 DEM 起地形，校内保持平整（下一步再放开校内坡面）。
+// 现状：地形默认打开 —— 校外按 DEM 起地形，校内保持平整（第 3 步再放开校内坡面）。
+//       ?terrain=0 关闭（与改动前逐像素一致），?terrain=campus 连校内坡面一起打开。
 //
 // 用法：
 //   initTerrain({ boundary })        传入校园边界多边形（[[x,z],...]）
@@ -18,11 +18,14 @@ import { TERRAIN_B64, TERRAIN_N, TERRAIN_SIZE } from './terrainData.js';
 
 let heights = null;
 let boundary = null;
-let enabled = false;
+let enabled = true;
 let flattenCampus = true;
 
 // 校外过渡带：校内地形为 0，向外用 smoothstep 过渡到 DEM 真实高度
 const BAND = 260;
+
+// 地形网格在 DEM 范围外再向外拉伸一圈（边缘高度沿用），把边界推到雾里
+const SKIRT = 1500;
 
 function decodeHeights() {
   const bin = atob(TERRAIN_B64);
@@ -72,12 +75,10 @@ function signedDistance(x, z) {
 
 export function initTerrain({ boundary: poly } = {}) {
   boundary = poly || null;
-  // 调试开关：?terrain=1 打开地形，?terrain=campus 连校内坡面一起打开
+  // 调试开关：?terrain=0 关闭地形，?terrain=campus 连校内坡面一起打开
   const mode = new URLSearchParams(window.location.search).get('terrain');
-  if (mode) {
-    enabled = true;
-    flattenCampus = mode !== 'campus';
-  }
+  if (mode === '0') enabled = false;
+  if (mode === 'campus') flattenCampus = false;
 }
 
 export function setTerrainEnabled(value, { flatten = flattenCampus } = {}) {
@@ -119,45 +120,73 @@ export function drapeGeometry(geometry, object) {
   return geometry;
 }
 
-// 地形网格：替代原来的 2400m 大平面。校内地形压低 0.6m，避免与校园地面（y=0.15）打架。
-export function buildTerrain({ color = 0xffffff } = {}) {
+// 地形网格：替代原来的 2400m 大平面。
+//  - 校内地形压低 0.6m，避免与校园地面（y=0.15）打架
+//  - 外圈向外拉伸 SKIRT 米，把网格边界推到雾里
+//  - 顶点色：低处沿用地面色，越高越偏植被绿，坡越陡越暗（配色是风格化近似，非影像取样）
+export function buildTerrain({ color = 0xffffff, hill = 0x8d9b88 } = {}) {
   const n = TERRAIN_N;
   const half = TERRAIN_SIZE / 2;
-  const positions = new Float32Array(n * n * 3);
-  for (let j = 0; j < n; j++) {
-    const z = -half + (TERRAIN_SIZE * j) / (n - 1);
-    for (let i = 0; i < n; i++) {
-      const x = -half + (TERRAIN_SIZE * i) / (n - 1);
-      const k = (j * n + i) * 3;
+  const step = TERRAIN_SIZE / (n - 1);
+  const m = n + 2; // 四周各加一圈拉伸顶点
+  const positions = new Float32Array(m * m * 3);
+  const colors = new Float32Array(m * m * 3);
+  const base = new THREE.Color(color);
+  const top = new THREE.Color(hill);
+  const c = new THREE.Color();
+  const coord = (i) => (i < 0 ? -half - SKIRT : i > n - 1 ? half + SKIRT : -half + step * i);
+  const smoothstep = (a, b, x) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+
+  for (let j = -1; j <= n; j++) {
+    const z = coord(j);
+    for (let i = -1; i <= n; i++) {
+      const x = coord(i);
+      const k = ((j + 1) * m + (i + 1)) * 3;
       const inside = boundary ? signedDistance(x, z) < 0 : false;
+      const h = heightAt(x, z);
       positions[k] = x;
-      positions[k + 1] = heightAt(x, z) - (inside ? 0.6 : 0);
+      positions[k + 1] = h - (inside ? 0.6 : 0);
       positions[k + 2] = z;
+
+      const gx = (demAt(x + 15, z) - demAt(x - 15, z)) / 30;
+      const gz = (demAt(x, z + 15) - demAt(x, z - 15)) / 30;
+      const slope = Math.hypot(gx, gz);
+      c.copy(base).lerp(top, smoothstep(6, 75, h) * 0.9);
+      const dark = 1 - Math.min(0.2, slope * 2.4);
+      colors[k] = c.r * dark;
+      colors[k + 1] = c.g * dark;
+      colors[k + 2] = c.b * dark;
     }
   }
-  const indices = new Uint32Array((n - 1) * (n - 1) * 6);
+
+  const indices = new Uint32Array((m - 1) * (m - 1) * 6);
   let p = 0;
-  for (let j = 0; j < n - 1; j++) {
-    for (let i = 0; i < n - 1; i++) {
-      const a = j * n + i;
+  for (let j = 0; j < m - 1; j++) {
+    for (let i = 0; i < m - 1; i++) {
+      const a = j * m + i;
       const b = a + 1;
-      const c = a + n;
-      const d = c + 1;
+      const cc = a + m;
+      const d = cc + 1;
       indices[p++] = a;
-      indices[p++] = c;
+      indices[p++] = cc;
       indices[p++] = b;
       indices[p++] = b;
-      indices[p++] = c;
+      indices[p++] = cc;
       indices[p++] = d;
     }
   }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geometry,
-    new THREE.MeshStandardMaterial({ color, roughness: 1 })
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
   );
   mesh.receiveShadow = true;
   mesh.name = 'terrain';

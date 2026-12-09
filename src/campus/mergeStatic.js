@@ -104,7 +104,7 @@ export function mergeStatic(root) {
       material.map.updateMatrix();
       uvMatrix = material.map.matrix.clone();
     }
-    sources.push({ bucket, geometry, matrix, color, uvMatrix, start, count });
+    sources.push({ bucket, material, geometry, matrix, color, uvMatrix, start, count });
   };
 
   root.traverse((object) => {
@@ -177,11 +177,16 @@ export function mergeStatic(root) {
   }
 
   for (const source of sources) {
-    const { bucket, geometry, matrix, color, uvMatrix } = source;
+    const { bucket, material, geometry, matrix, color, uvMatrix } = source;
     const position = plainArray(geometry.attributes.position, 3);
     const normal = plainArray(geometry.attributes.normal, 3);
     const uv = geometry.attributes.uv ? plainArray(geometry.attributes.uv, 2) : null;
     const index = geometry.index ? geometry.index.array : null;
+    // 源几何体自带顶点色且材质开启了 vertexColors 时，颜色要相乘（地形网格靠它上色）
+    const srcColor =
+      material.vertexColors && geometry.attributes.color
+        ? plainArray(geometry.attributes.color, 3)
+        : null;
     const { start, count } = source;
     const e = matrix.elements;
     _n.getNormalMatrix(matrix);
@@ -217,9 +222,15 @@ export function mergeStatic(root) {
       normals[p + 1] = ty / len;
       normals[p + 2] = tz / len;
 
-      colors[p] = cr;
-      colors[p + 1] = cg;
-      colors[p + 2] = cb;
+      if (srcColor) {
+        colors[p] = cr * srcColor[o];
+        colors[p + 1] = cg * srcColor[o + 1];
+        colors[p + 2] = cb * srcColor[o + 2];
+      } else {
+        colors[p] = cr;
+        colors[p + 1] = cg;
+        colors[p + 2] = cb;
+      }
 
       if (uvs && uv) {
         const uo = (o / 3) * 2;
