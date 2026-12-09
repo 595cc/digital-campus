@@ -3,8 +3,15 @@ import {
   TERRAIN_B64,
   TERRAIN_N,
   TERRAIN_SIZE,
-  TERRAIN_CAMPUS_PLANE,
 } from './terrainData.js';
+import {
+  CAMPUS_DTM_B64,
+  CAMPUS_DTM_NX,
+  CAMPUS_DTM_NZ,
+  CAMPUS_DTM_STEP,
+  CAMPUS_DTM_X0,
+  CAMPUS_DTM_Z0,
+} from './campusDtm.js';
 
 // ── 地形高度场 ──────────────────────────────────────────────────────────────
 // 场景坐标 (x 东, z 南, 1 单位 = 1m) -> 相对原点（旧田径场中心）的海拔差。
@@ -32,35 +39,40 @@ const BAND = 260;
 // 地形网格在 DEM 范围外再向外拉伸一圈（边缘高度沿用），把边界推到雾里
 const SKIRT = 1500;
 
-function decodeHeights() {
-  const bin = atob(TERRAIN_B64);
+function decodeHeights(b64) {
+  const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Int16Array(bytes.buffer); // 单位：分米，小端
 }
 
-function demAt(x, z) {
-  if (!heights) heights = decodeHeights();
-  const n = TERRAIN_N;
-  const half = TERRAIN_SIZE / 2;
-  const fx = Math.min(n - 1.0001, Math.max(0, ((x + half) / TERRAIN_SIZE) * (n - 1)));
-  const fz = Math.min(n - 1.0001, Math.max(0, ((z + half) / TERRAIN_SIZE) * (n - 1)));
+function bilinear(grid, nx, nz, x0, z0, step, x, z) {
+  const fx = Math.min(nx - 1.0001, Math.max(0, (x - x0) / step));
+  const fz = Math.min(nz - 1.0001, Math.max(0, (z - z0) / step));
   const i = Math.floor(fx);
   const j = Math.floor(fz);
   const u = fx - i;
   const v = fz - j;
-  const k = j * n + i;
-  const h00 = heights[k];
-  const h10 = heights[k + 1];
-  const h01 = heights[k + n];
-  const h11 = heights[k + n + 1];
+  const k = j * nx + i;
+  const h00 = grid[k];
+  const h10 = grid[k + 1];
+  const h01 = grid[k + nx];
+  const h11 = grid[k + nx + 1];
   return ((h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v) / 10;
 }
 
-// 校内地面：稳健平面拟合（tools/build-terrain.py 生成），相对原点
-const [PLANE_A, PLANE_B, PLANE_C] = TERRAIN_CAMPUS_PLANE;
+function demAt(x, z) {
+  if (!heights) heights = decodeHeights(TERRAIN_B64);
+  const half = TERRAIN_SIZE / 2;
+  return bilinear(heights, TERRAIN_N, TERRAIN_N, -half, -half, TERRAIN_SIZE / (TERRAIN_N - 1), x, z);
+}
+
+// 校内地面：DTM（tools/build-campus-dtm.py 生成）——DSM 挖掉建筑、扣除树冠、
+// 压平水体/田径场/球场后的地面，与地形网格同节点
+let campusHeights = null;
 function campusAt(x, z) {
-  return PLANE_A + PLANE_B * x + PLANE_C * z;
+  if (!campusHeights) campusHeights = decodeHeights(CAMPUS_DTM_B64);
+  return bilinear(campusHeights, CAMPUS_DTM_NX, CAMPUS_DTM_NZ, CAMPUS_DTM_X0, CAMPUS_DTM_Z0, CAMPUS_DTM_STEP, x, z);
 }
 
 // 到校园边界的有符号距离：校内为负，校外为正
@@ -108,8 +120,8 @@ export function isCampusSlope() {
 
 // 场景坐标 -> 地形高度（米）。未启用时恒为 0。
 //   默认（校内压平）：校内 0，校外 260m 过渡到 DEM。
-//   校内坡面（?terrain=campus）：校内用稳健平面拟合（东西 2.7%、南北 0.7%），
-//     边界外过渡到 DEM。30m DSM 在校内被建筑污染，不能直接当校内地面用。
+//   校内坡面（?terrain=campus）：校内用 DTM（真实地面，30m 分辨率，
+//     校园内高差约 40m），边界外过渡到 DEM。
 export function heightAt(x, z) {
   if (!enabled) return 0;
   const dem = demAt(x, z);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import data from '../../_ref/buildings-v2.json';
 // 逐栋屋顶真实颜色：tools/sample-roof-colors.ps1 从卫星影像采样
 import roofColors from '../../_ref/building-colors.json';
@@ -513,9 +514,14 @@ export class Campus {
     shape.closePath();
 
     let geometry = new THREE.ShapeGeometry(shape);
-    // 校内坡面打开时，地面要跟着地形走：先细分到 45m 以内，
-    // 否则只有轮廓顶点会抬升，中间的大三角会切进地里
-    if (isCampusSlope()) geometry = new TessellateModifier(45, 12).modify(geometry);
+    // 校内坡面打开时，地面要跟着地形走：先细分到 30m 以内（与 DTM 网格同量级），
+    // 否则只有轮廓顶点会抬升，中间的大三角会切进地里。合并顶点让法线平滑，避免三角面片感
+    if (isCampusSlope()) {
+      geometry = new TessellateModifier(30, 12).modify(geometry);
+      geometry.deleteAttribute('uv');
+      geometry.deleteAttribute('normal');
+      geometry = mergeVertices(geometry, 1e-4);
+    }
     geometry.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(
       geometry,
@@ -528,9 +534,22 @@ export class Campus {
   }
 
   addBoundaryLine() {
-    const points = data.meta.boundary_m.map(
-      ([x, z]) => new THREE.Vector3(x, 0.4 + heightAt(x, z), z)
-    );
+    // 边界线按 15m 细分后逐点取地形高度，否则长边会直接切进起伏的地面
+    const points = [];
+    const ring = data.meta.boundary_m;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i];
+      const [bx, bz] = ring[(i + 1) % ring.length];
+      // 只在坡面模式下细分：长线段的深度是按屏幕空间线性插值的，会被地形错误遮挡；
+      // 默认模式保持原样（与上一版逐像素一致）
+      const steps = isCampusSlope() ? Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 15)) : 1;
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        const x = ax + (bx - ax) * t;
+        const z = az + (bz - az) * t;
+        points.push(new THREE.Vector3(x, 0.4 + heightAt(x, z), z));
+      }
+    }
     points.push(points[0].clone());
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
     const line = new THREE.Line(
