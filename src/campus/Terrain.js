@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import {
   TERRAIN_B64,
+  TERRAIN_CAMPUS_PLANE,
   TERRAIN_N,
   TERRAIN_SIZE,
 } from './terrainData.js';
 import {
-  CAMPUS_DTM_B64,
-  CAMPUS_DTM_NX,
-  CAMPUS_DTM_NZ,
-  CAMPUS_DTM_STEP,
-  CAMPUS_DTM_X0,
-  CAMPUS_DTM_Z0,
-} from './campusDtm.js';
+  CAMPUS_HILL_B64,
+  CAMPUS_HILL_NX,
+  CAMPUS_HILL_NZ,
+  CAMPUS_HILL_STEP,
+  CAMPUS_HILL_X0,
+  CAMPUS_HILL_Z0,
+} from './campusHills.js';
 
 // ── 地形高度场 ──────────────────────────────────────────────────────────────
 // 场景坐标 (x 东, z 南, 1 单位 = 1m) -> 相对原点（旧田径场中心）的海拔差。
@@ -19,8 +20,9 @@ import {
 // 数据：terrainData.js（AWS Terrarium 瓦片，Copernicus/SRTM 30m DSM），
 //       配准见 _ref/georef.json（原点 WGS-84 29.654973, 115.994300，正北朝上）。
 //
-// 现状：地形默认打开 —— 校外按 DEM 起地形，校内保持平整（第 3 步再放开校内坡面）。
-//       ?terrain=0 关闭（与改动前逐像素一致），?terrain=campus 连校内坡面一起打开。
+// 现状：地形默认打开 —— 校外按 DEM 起地形，校内保持平整。
+//       ?terrain=0 关闭（与改动前逐像素一致），?terrain=campus 连校内坡面一起打开
+//       （平面坡面 + 校园地图标注的两处绿山）。
 //
 // 用法：
 //   initTerrain({ boundary })        传入校园边界多边形（[[x,z],...]）
@@ -67,12 +69,24 @@ function demAt(x, z) {
   return bilinear(heights, TERRAIN_N, TERRAIN_N, -half, -half, TERRAIN_SIZE / (TERRAIN_N - 1), x, z);
 }
 
-// 校内地面：DTM（tools/build-campus-dtm.py 生成）——DSM 挖掉建筑、扣除树冠、
-// 压平水体/田径场/球场后的地面，与地形网格同节点
-let campusHeights = null;
+// 校内地面：平面坡面 + 两处绿山的真实起伏（tools/build-campus-hills.py 生成）
+//   平面：第 3 步稳健拟合 h = -8.004 + 0.027340x + 0.007151z（东西坡 2.73%，南北 0.72%）
+//   绿山：校园地图标注的两处，抬升量取 30m DSM 推算的真实地面（DTM）与平面之差，
+//         只在林地与平台（水体/田径场/球场）范围内生效，网格与地形网格同节点
+let hillHeights = null;
+function hillAt(x, z) {
+  if (!hillHeights) hillHeights = decodeHeights(CAMPUS_HILL_B64);
+  return bilinear(hillHeights, CAMPUS_HILL_NX, CAMPUS_HILL_NZ, CAMPUS_HILL_X0, CAMPUS_HILL_Z0, CAMPUS_HILL_STEP, x, z);
+}
+
 function campusAt(x, z) {
-  if (!campusHeights) campusHeights = decodeHeights(CAMPUS_DTM_B64);
-  return bilinear(campusHeights, CAMPUS_DTM_NX, CAMPUS_DTM_NZ, CAMPUS_DTM_X0, CAMPUS_DTM_Z0, CAMPUS_DTM_STEP, x, z);
+  const [c, ax, az] = TERRAIN_CAMPUS_PLANE;
+  return c + ax * x + az * z + hillAt(x, z);
+}
+
+// 两处绿山相对平面坡面的抬升（米）。默认模式（校内平整）恒为 0。
+export function campusRelief(x, z) {
+  return isCampusSlope() ? hillAt(x, z) : 0;
 }
 
 // 到校园边界的有符号距离：校内为负，校外为正
@@ -120,8 +134,7 @@ export function isCampusSlope() {
 
 // 场景坐标 -> 地形高度（米）。未启用时恒为 0。
 //   默认（校内压平）：校内 0，校外 260m 过渡到 DEM。
-//   校内坡面（?terrain=campus）：校内用 DTM（真实地面，30m 分辨率，
-//     校园内高差约 40m），边界外过渡到 DEM。
+//   校内坡面（?terrain=campus）：校内用平面坡面 + 两处绿山，边界外过渡到 DEM。
 export function heightAt(x, z) {
   if (!enabled) return 0;
   const dem = demAt(x, z);

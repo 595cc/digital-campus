@@ -24,7 +24,7 @@ import { Dormitory } from './Dormitory.js';
 import { TrainingCenter } from './TrainingCenter.js';
 import { createMassing } from './Massing.js';
 import { mergeStatic } from './mergeStatic.js';
-import { initTerrain, heightAt, drapeGeometry, footprintRange, isTerrainEnabled, isCampusSlope } from './Terrain.js';
+import { initTerrain, heightAt, drapeGeometry, footprintRange, isTerrainEnabled, isCampusSlope, campusRelief } from './Terrain.js';
 
 const ROOF_COLOR_BY_ID = new Map(roofColors.map((c) => [c.id, c.hex]));
 
@@ -523,10 +523,27 @@ export class Campus {
       geometry = mergeVertices(geometry, 1e-4);
     }
     geometry.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({ color: COLORS.campusGround, roughness: 1 })
-    );
+    const material = new THREE.MeshStandardMaterial({ color: COLORS.campusGround, roughness: 1 });
+    if (isCampusSlope()) {
+      // 两处绿山：地面按抬升量染成草绿，否则 11m 的山丘在俯视下看不出来
+      const position = geometry.attributes.position;
+      const colors = new Float32Array(position.count * 3);
+      const ground = new THREE.Color(COLORS.campusGround);
+      const grass = new THREE.Color(COLORS.hillGrass);
+      const c = new THREE.Color();
+      for (let i = 0; i < position.count; i++) {
+        const lift = campusRelief(position.getX(i), position.getZ(i));
+        const t = Math.min(1, Math.max(0, (lift - 0.3) / 4.7));
+        c.copy(ground).lerp(grass, t * t * (3 - 2 * t));
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      material.vertexColors = true;
+      material.color.setHex(0xffffff);
+    }
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.position.y = 0.15;
     mesh.receiveShadow = true;
     drapeGeometry(geometry, mesh);

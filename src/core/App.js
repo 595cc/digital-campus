@@ -120,7 +120,7 @@ export class App {
     const el = document.getElementById('terrain-status');
     if (!el) return;
     if (!isTerrainEnabled()) el.textContent = '地形：关闭（平地）';
-    else if (isCampusSlope()) el.textContent = '地形：校外起伏 + 校内真实地面（DTM）';
+    else if (isCampusSlope()) el.textContent = '地形：校外起伏 + 校内平面坡面 + 两处绿山';
     else el.textContent = '地形：校外起伏 · 校内平整';
   }
 
