@@ -6,6 +6,7 @@ import { Campus } from '../campus/Campus.js';
 import { Landscape } from '../campus/Landscape.js';
 import { Labels } from '../campus/Labels.js';
 import { Gate } from '../campus/Gate.js';
+import { buildTerrain } from '../campus/Terrain.js';
 import { mergeStatic } from '../campus/mergeStatic.js';
 
 const KIND_LABELS = {
@@ -45,7 +46,7 @@ export class App {
     this.landscape = new Landscape(this.scene);
     this.labels = new Labels(this.scene);
     this.gate = new Gate(this.scene, { x: 42, z: -482 });
-    this.addGround(this.campus.bounds.center);
+    this.addGround();
     this.addLights(this.campus.bounds.center);
 
     // 所有静态内容建完后统一合批：draw call 由网格数降到渲染状态数
@@ -159,15 +160,9 @@ export class App {
     this.scene.add(this.sun);
   }
 
-  addGround(center) {
-    const geometry = new THREE.PlaneGeometry(2400, 2400);
-    geometry.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({ color: COLORS.ground, roughness: 1 })
-    );
-    mesh.position.set(center.x, -0.5, center.z);
-    mesh.receiveShadow = true;
+  // 地面：地形网格（未启用地形时就是一块 4km 的平地，校内压低 0.6m 让位给校园地面）
+  addGround() {
+    const mesh = buildTerrain({ color: COLORS.ground });
     this.scene.add(mesh);
   }
 

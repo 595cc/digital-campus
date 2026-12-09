@@ -1,0 +1,15 @@
+{
+ "note": "场景原点（旧绿色田径场中心）的 WGS-84 坐标；场景 +X 东、+Z 南，正北朝上，1 单位 = 1m",
+ "origin_lat": 29.654973,
+ "origin_lon": 115.9943,
+ "meters_per_degree_lat": 111320.0,
+ "meters_per_degree_lon": 96739.4,
+ "fit": {
+  "pairs": 40,
+  "rotation_deg": 0.263,
+  "scale": 1.0024,
+  "residual_median_m": 4.1,
+  "residual_p90_m": 8.8,
+  "residual_max_m": 16.3
+ }
+}

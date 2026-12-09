@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import data from '../../_ref/landscape-v2.json';
 import { COLORS } from '../core/Config.js';
+import { heightAt, drapeGeometry } from './Terrain.js';
 
 // 道路、水体、田径场、树木
 export class Landscape {
@@ -52,6 +53,7 @@ export class Landscape {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = 0.22;
       mesh.receiveShadow = true;
+      drapeGeometry(geometry, mesh);
       this.group.add(mesh);
     }
   }
@@ -72,6 +74,7 @@ export class Landscape {
       mesh.position.set(pond.x, 0.26, pond.z);
       mesh.rotation.y = -(pond.rotation || 0) * (Math.PI / 180);
       mesh.receiveShadow = true;
+      drapeGeometry(geometry, mesh);
       this.group.add(mesh);
     }
   }
@@ -98,6 +101,7 @@ export class Landscape {
         mesh.position.set(track.x, layer.y, track.z);
         mesh.rotation.y = -THREE.MathUtils.degToRad(track.rotation || 0);
         mesh.receiveShadow = true;
+        drapeGeometry(geometry, mesh);
         this.group.add(mesh);
       }
     }
@@ -129,7 +133,7 @@ export class Landscape {
 
     // 以看台中心为原点建组，便于整体平移/旋转
     const group = new THREE.Group();
-    group.position.set(g.x, 0, g.z);
+    group.position.set(g.x, heightAt(g.x, g.z), g.z);
     group.rotation.y = -THREE.MathUtils.degToRad(g.rotation || 0);
     this.group.add(group);
 
@@ -238,6 +242,7 @@ export class Landscape {
       );
       base.position.y = 0.3;
       base.receiveShadow = true;
+      drapeGeometry(baseGeometry, base);
       this.group.add(base);
 
       // 每块球场 + 白色边线
@@ -250,6 +255,7 @@ export class Landscape {
         plane.position.set(cell.x, 0.44, cell.z);
         plane.rotation.y = -cell.rot;
         plane.receiveShadow = true;
+        drapeGeometry(plane.geometry, plane);
         this.group.add(plane);
 
         const hw = cell.w / 2;
@@ -267,6 +273,7 @@ export class Landscape {
         );
         line.position.set(cell.x, 0.48, cell.z);
         line.rotation.y = -cell.rot;
+        drapeGeometry(line.geometry, line);
         this.group.add(line);
       }
     }
@@ -290,7 +297,7 @@ export class Landscape {
 
     trees.forEach(([x, z, radius], index) => {
       const s = (radius || 7) / 7;
-      position.set(x, 0.15, z);
+      position.set(x, 0.15 + heightAt(x, z), z);
       scale.set(s, s * (0.9 + ((x * 7 + z * 3) % 10) / 40), s);
       matrix.compose(position, quaternion, scale);
       mesh.setMatrixAt(index, matrix);

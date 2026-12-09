@@ -22,6 +22,7 @@ import { Dormitory } from './Dormitory.js';
 import { TrainingCenter } from './TrainingCenter.js';
 import { createMassing } from './Massing.js';
 import { mergeStatic } from './mergeStatic.js';
+import { initTerrain, heightAt, drapeGeometry } from './Terrain.js';
 
 const ROOF_COLOR_BY_ID = new Map(roofColors.map((c) => [c.id, c.hex]));
 
@@ -46,6 +47,8 @@ export class Campus {
     this.scene = scene;
     this.group = new THREE.Group();
     scene.add(this.group);
+
+    initTerrain({ boundary: data.meta.boundary_m });
 
     this.addBoundaryFill();
     this.addBuildings();
@@ -425,12 +428,13 @@ export class Campus {
     );
     mesh.position.y = 0.15;
     mesh.receiveShadow = true;
+    drapeGeometry(geometry, mesh);
     this.group.add(mesh);
   }
 
   addBoundaryLine() {
     const points = data.meta.boundary_m.map(
-      ([x, z]) => new THREE.Vector3(x, 0.4, z)
+      ([x, z]) => new THREE.Vector3(x, 0.4 + heightAt(x, z), z)
     );
     points.push(points[0].clone());
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
