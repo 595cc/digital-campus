@@ -514,11 +514,13 @@ export class Campus {
     shape.closePath();
 
     let geometry = new THREE.ShapeGeometry(shape);
-    // 校内坡面打开时，地面要跟着地形走：先细分到 12m 以内（与道路细分同量级），
+    // 校内坡面打开时，地面要跟着地形走：先细分到 6m 以内（比道路细分更细），
     // 否则只有轮廓顶点会抬升，中间的大三角会切进地里，也会把路面盖住。
+    // 抬升场是 31.5m 网格上的双线性插值，格边是折痕：12m 的三角面跨过折痕时
+    // 会比 heightAt 高出十几厘米，路面（只高出 11cm）就被盖住了。
     // 合并顶点让法线平滑，避免三角面片感
     if (isCampusSlope()) {
-      geometry = new TessellateModifier(12, 14).modify(geometry);
+      geometry = new TessellateModifier(6, 16).modify(geometry);
       geometry.deleteAttribute('uv');
       geometry.deleteAttribute('normal');
       geometry = mergeVertices(geometry, 1e-4);

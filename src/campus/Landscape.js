@@ -36,21 +36,28 @@ export class Landscape {
         const nx = (-dz / len) * half;
         const nz = (dx / len) * half;
 
-        // 坡面模式下按 12m 细分：否则长路段只抬两端，中间一段会切进山丘里被地面盖住
-        const steps = isCampusSlope() ? Math.max(1, Math.ceil(len / 12)) : 1;
+        // 坡面模式下按 6m 细分：否则长路段只抬两端，中间一段会切进山丘里被地面盖住。
+        // 横向也要细分：路面只有两条边取高，地面在路中间拱起来时路面会被盖住。
+        const steps = isCampusSlope() ? Math.max(1, Math.ceil(len / 6)) : 1;
+        const wsteps = isCampusSlope() ? Math.max(1, Math.ceil(road.width / 6)) : 1;
         for (let s = 0; s < steps; s++) {
           const x0 = ax + (dx * s) / steps;
           const z0 = az + (dz * s) / steps;
           const x1 = ax + (dx * (s + 1)) / steps;
           const z1 = az + (dz * (s + 1)) / steps;
-          positions.push(
-            x0 + nx, 0, z0 + nz,
-            x1 + nx, 0, z1 + nz,
-            x0 - nx, 0, z0 - nz,
-            x1 + nx, 0, z1 + nz,
-            x1 - nx, 0, z1 - nz,
-            x0 - nx, 0, z0 - nz
-          );
+          for (let t = 0; t < wsteps; t++) {
+            // 横向第 t 条带：t=0 是 +n 侧，t=wsteps 是 -n 侧（wsteps=1 时与默认模式顶点顺序一致）
+            const f0 = 1 - (2 * t) / wsteps;
+            const f1 = 1 - (2 * (t + 1)) / wsteps;
+            positions.push(
+              x0 + nx * f0, 0, z0 + nz * f0,
+              x1 + nx * f0, 0, z1 + nz * f0,
+              x0 + nx * f1, 0, z0 + nz * f1,
+              x1 + nx * f0, 0, z1 + nz * f0,
+              x1 + nx * f1, 0, z1 + nz * f1,
+              x0 + nx * f1, 0, z0 + nz * f1
+            );
+          }
         }
       }
 
@@ -58,8 +65,8 @@ export class Landscape {
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, material);
-      // 坡面模式下再抬 4cm：地面是 12m 三角面线性插值，路面按顶点取高，贴合留点余量
-      mesh.position.y = isCampusSlope() ? 0.26 : 0.22;
+      // 坡面模式下再抬 6cm：地面是 6m 三角面线性插值，路面按顶点取高，贴合留点余量
+      mesh.position.y = isCampusSlope() ? 0.28 : 0.22;
       mesh.receiveShadow = true;
       drapeGeometry(geometry, mesh);
       this.group.add(mesh);

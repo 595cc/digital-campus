@@ -41,6 +41,8 @@ TREE_R = 35.0      # 林地密度统计半径
 TREE_LO, TREE_HI = 3.0, 10.0   # 35m 内树棵数 → 掩膜 smoothstep
 PLATFORM_FLAT = 24.0    # 平台形状外这么宽以内整块水平（要 >= 插值半径 22.3m）
 PLATFORM_BLEND = 47.0   # 再往外这么宽过渡到周围地形（1.5 格，过渡带留在平台外）
+PAD_MIN_LIFT = 3.0      # 地坪抬升超过这个值才算「建在山上」，才跟着山一起抬
+PAD_BLEND = 110.0       # 楼坪向外过渡到周围地形的宽度：要够缓，否则地面三角面的插值误差会把路面盖住
 
 
 def load_dtm():
@@ -82,6 +84,35 @@ def platform_distances(land, xs, zs):
     return out
 
 
+def hill_building_pads(xs, zs, dtm, plane):
+    """建在山上的楼：轮廓中心落在绿山包围盒内、且地坪抬升 >= PAD_MIN_LIFT。
+
+    林地掩膜在楼周围会归零（楼边没有树），山会被挖出一个坑：楼陷在坑里，
+    上坡一侧的地面还会高过楼板。把这些楼的地坪按平台处理 —— 地坪整块水平、
+    标高取 DTM 在地坪上的中位数，再过渡到周围地形，楼跟着山一起抬。
+    返回 [(id, name, 距离场, 地坪标高)]。
+    """
+    X, Z = np.meshgrid(xs, zs)
+    bld = json.load(open(os.path.join(ROOT, '_ref', 'buildings-v2.json'), encoding='utf-8'))['buildings']
+    out = []
+    for b in bld:
+        bx, bz = b['x'], b['z']
+        if not any(x0_ <= bx <= x1_ and z0_ <= bz <= z1_ for _, x0_, x1_, z0_, z1_ in HILLS):
+            continue
+        rings = [p[0] for p in b['parts']] if b.get('parts') else [b['polygon']]
+        dist = np.full(X.shape, np.inf)
+        for ring in rings:
+            dist = np.minimum(dist, distance_to_polygon(X, Z, np.array(ring, dtype=float)))
+        near = dist <= PLATFORM_FLAT
+        if not near.any():
+            continue
+        level = float(np.median(dtm[near]))
+        if float(np.median(np.maximum(0.0, level - plane[near]))) < PAD_MIN_LIFT:
+            continue
+        out.append((b['id'], b['name'], dist, level))
+    return out
+
+
 def distance_to_polygon(X, Z, poly):
     """网格点到多边形的距离（内部为 0）。"""
     d = np.full(X.shape, np.inf)
@@ -97,7 +128,8 @@ def distance_to_polygon(X, Z, poly):
         ax, az = poly[i]
         bx, bz = poly[(i + 1) % n]
         cond = (az > Z) != (bz > Z)
-        cross = (bx - ax) * (Z - az) / (bz - az) + ax
+        dz = (bz - az) or 1e-9          # 水平边不会命中 cond，除零只是 numpy 的告警
+        cross = (bx - ax) * (Z - az) / dz + ax
         inside ^= cond & (X < cross)
     return np.where(inside, 0.0, d)
 
@@ -127,8 +159,16 @@ def main():
         inside = np.minimum(dx, dz)
         bbox = np.maximum(bbox, smoothstep(0.0, EDGE, inside))
 
+    # 建在山上的楼（立美楼、琴房）：楼周围没有树，林地掩膜会把山挖出一个坑。
+    # 这些楼的地坪按平台处理（整块水平），并且周围一圈不再被掩膜压平、也不受包围盒渐隐约束 ——
+    # 否则楼会变成一座孤立的台子，边缘陡到把路面盖住（12m 的地面三角面在陡坡上线性插值误差能到 1m）。
+    pads = hill_building_pads(xs, zs, dtm, plane)
+    pad_mask = np.zeros((nz, nx))
+    for bid, bname, dist, level in pads:
+        pad_mask = np.maximum(pad_mask, 1.0 - smoothstep(PLATFORM_FLAT, PAD_BLEND, dist))
+
     # 林地：真实起伏 × 林地掩膜 × 包围盒
-    forest = np.maximum(0.0, res) * tree_mask * bbox
+    forest = np.maximum(0.0, res) * np.maximum(tree_mask, pad_mask) * np.maximum(bbox, pad_mask)
 
     # 3x3 二项式平滑，去掉掩膜在 31.5m 网格上的台阶
     k = np.array([1.0, 2.0, 1.0]) / 4.0
@@ -154,6 +194,17 @@ def main():
         weight = np.minimum(weight, w)
         print('  平台 %-6s 平格 %3d  标高 %+6.1fm  平区抬升 %4.1f ~ %4.1fm'
               % (name, int(near.sum()), level, lift[near].min(), lift[near].max()))
+
+    # 建在山上的楼：地坪跟着山一起抬（不受包围盒与林地掩膜约束）
+    for bid, name, dist, level in pads:
+        near = dist <= PLATFORM_FLAT
+        lift = np.maximum(0.0, level - plane)
+        w = smoothstep(PLATFORM_FLAT, PAD_BLEND, dist)
+        terrace = np.where(w < weight, lift, terrace)
+        weight = np.minimum(weight, w)
+        print('  楼坪 %-6s 平格 %3d  标高 %+6.1fm  平区抬升 %4.1f ~ %4.1fm'
+              % (bid + ' ' + name, int(near.sum()), level, lift[near].min(), lift[near].max()))
+
     hill = forest * weight + terrace * (1.0 - weight)
 
     out = os.path.join(ROOT, 'src', 'campus', 'campusHills.js')
