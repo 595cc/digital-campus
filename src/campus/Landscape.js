@@ -124,27 +124,32 @@ export class Landscape {
     this.addGrandstand();
   }
 
-  // 西侧观众席：弧形大顶棚 + 蓝红分区阶梯坐席 + 中央主席台（参考校运会实景照片）
+  // 西侧观众席：拱形大顶棚 + 蓝/红分区阶梯坐席 + 中央主席台 + 前排栏板与横幅
+  // 依据实景照片（校运会正面全景、2020 校运会侧前方近景、2025 运动会侧前方、五四仪式正面、招生航拍俯视、新校区航拍斜视）：
+  //   - 顶棚是沿看台长度方向的浅拱：拱脚落在两端立柱，中部比两端高约 5m；前缘比后缘高约 1.2m
+  //   - 棚顶浅灰白、棚底深灰，棚下能看到沿进深方向的钢梁和沿长度方向的拱形檩条；看台背面封到棚底
+  //   - 坐席是混凝土台阶上的成排座椅：两端蓝色、中间红色（红区约占全长 30%），红蓝之间是混凝土台阶通道
+  //   - 中央主席台在前排，红色台体；前排栏板上挂红底横幅
   addGrandstand() {
     const g = data.grandstand;
     if (!g) return;
 
     const seatsRed = new THREE.MeshStandardMaterial({ color: 0xa84a3f, roughness: 0.85 });
-    const seatsBlue = new THREE.MeshStandardMaterial({ color: 0x3d6fa8, roughness: 0.85 });
-    const backMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdb9, roughness: 0.95 });
+    const seatsBlue = new THREE.MeshStandardMaterial({ color: 0x4580b0, roughness: 0.85 });
+    const concrete = new THREE.MeshStandardMaterial({ color: 0xb9bdb9, roughness: 0.95, side: THREE.DoubleSide });
+    const aisleMaterial = new THREE.MeshStandardMaterial({ color: 0x979c99, roughness: 0.95 });
     const podiumMaterial = new THREE.MeshStandardMaterial({ color: 0x8d3b31, roughness: 0.85 });
-    const roofMaterial = new THREE.MeshStandardMaterial({
-      color: 0xd7dad8,
-      roughness: 0.55,
-      metalness: 0.2,
-      side: THREE.DoubleSide,
-    });
-    const trimMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa0a0, roughness: 0.7 });
+    const bannerMaterial = new THREE.MeshStandardMaterial({ color: 0xc23a2e, roughness: 0.8 });
+    const roofTop = new THREE.MeshStandardMaterial({ color: 0xdfe2e0, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide });
+    const roofUnder = new THREE.MeshStandardMaterial({ color: 0x5a6063, roughness: 0.9, side: THREE.DoubleSide });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb4b9b8, roughness: 0.7, metalness: 0.2, side: THREE.DoubleSide });
+    const trimMaterial = new THREE.MeshStandardMaterial({ color: 0xd2d6d4, roughness: 0.6, side: THREE.DoubleSide });
 
     const rise = 0.45;
     const tierDepth = g.depth / g.tiers;
     const frontX = g.depth / 2;
     const backX = -g.depth / 2;
+    const L = g.length;
 
     // 以看台中心为原点建组，便于整体平移/旋转。
     // 看台是 80m 长的刚性结构：基准高度取占地范围内的最高地形（只取中心会把低端埋进坡里），
@@ -155,7 +160,7 @@ export class Landscape {
     let top = -Infinity;
     let low = Infinity;
     for (const lx of [frontX, backX - 1.4]) {
-      for (const lz of [-g.length / 2, 0, g.length / 2]) {
+      for (const lz of [-L / 2, 0, L / 2]) {
         // 组内局部坐标 → 世界坐标（绕 y 旋转 rot）
         const wx = g.x + lx * cos + lz * sin;
         const wz = g.z - lx * sin + lz * cos;
@@ -169,96 +174,163 @@ export class Landscape {
     group.rotation.y = rot;
     this.group.add(group);
 
+    const add = (geometry, material, x = 0, y = 0, z = 0, cast = true) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      return mesh;
+    };
+    const box = (w, h, d, material, x, y, z, cast = true) =>
+      add(new THREE.BoxGeometry(w, h, d), material, x, y, z, cast);
+    const strip = (positions, material, cast = false) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.computeVertexNormals();
+      return add(geometry, material, 0, 0, 0, cast);
+    };
+
     if (top - low > 0.05) {
       const plinthHeight = top - (low - 0.6);
-      const plinth = new THREE.Mesh(
-        new THREE.BoxGeometry(frontX - (backX - 1.4), plinthHeight, g.length),
-        backMaterial
-      );
-      plinth.position.set((frontX + backX - 1.4) / 2, -plinthHeight / 2, 0);
-      plinth.castShadow = true;
-      plinth.receiveShadow = true;
-      group.add(plinth);
+      box(frontX - (backX - 1.4), plinthHeight, L, concrete, (frontX + backX - 1.4) / 2, -plinthHeight / 2, 0);
     }
 
-    // 坐席分三段：两端蓝色、中间红色
-    const sections = [
-      { from: -0.5, to: -0.22, material: seatsBlue },
-      { from: -0.22, to: 0.22, material: seatsRed },
-      { from: 0.22, to: 0.5, material: seatsBlue },
+    // 坐席：两端蓝、中间红（红区约 30%），红蓝之间留 1.6m 混凝土台阶通道
+    const redHalf = 0.16 * L;
+    const aisleHalf = 0.8;
+    const bands = [
+      { from: -L / 2, to: -redHalf - aisleHalf, material: seatsBlue },
+      { from: -redHalf - aisleHalf, to: -redHalf + aisleHalf, material: null },
+      { from: -redHalf + aisleHalf, to: redHalf - aisleHalf, material: seatsRed },
+      { from: redHalf - aisleHalf, to: redHalf + aisleHalf, material: null },
+      { from: redHalf + aisleHalf, to: L / 2, material: seatsBlue },
     ];
-
     for (let i = 0; i < g.tiers; i++) {
       const h = rise * (i + 1);
       const x = frontX - (i + 0.5) * tierDepth;
-      for (const section of sections) {
-        const length = (section.to - section.from) * g.length;
-        const step = new THREE.Mesh(new THREE.BoxGeometry(tierDepth, h, length), section.material);
-        step.position.set(x, h / 2, ((section.from + section.to) / 2) * g.length);
-        step.castShadow = true;
-        step.receiveShadow = true;
-        group.add(step);
+      const zc = (band) => (band.from + band.to) / 2;
+      for (const band of bands) {
+        const length = band.to - band.from;
+        if (!band.material) {
+          // 台阶通道：混凝土踏步 + 每级前面加半级
+          box(tierDepth, h, length, aisleMaterial, x, h / 2, zc(band), false);
+          const hs = rise * (i + 0.5);
+          box(tierDepth / 2, hs, length, aisleMaterial, frontX - i * tierDepth - tierDepth / 4, hs / 2, zc(band), false);
+          continue;
+        }
+        // 混凝土台阶 + 台阶后半部的一排座椅（椅背高出踏面 0.42m）
+        box(tierDepth, h, length, concrete, x, h / 2, zc(band));
+        box(0.5, 0.42, length - 0.4, band.material, frontX - (i + 1) * tierDepth + 0.4, h + 0.21, zc(band), false);
       }
     }
 
-    // 看台后墙（顶棚后支点）
-    const backWall = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 8.4, g.length),
-      backMaterial
-    );
-    backWall.position.set(backX - 0.7, 4.2, 0);
-    backWall.castShadow = true;
-    backWall.receiveShadow = true;
-    group.add(backWall);
+    // 前排栏板 + 中央横幅
+    box(0.3, 1.1, L, concrete, frontX + 0.15, 0.55, 0);
+    box(0.1, 0.8, redHalf * 2 - 1.6, bannerMaterial, frontX + 0.35, 0.6, 0, false);
 
     // 中央主席台
-    const podium = new THREE.Mesh(new THREE.BoxGeometry(5, 3.4, 14), podiumMaterial);
-    podium.position.set(frontX - 2.5, 1.7, 0);
-    podium.castShadow = true;
-    podium.receiveShadow = true;
-    group.add(podium);
+    box(4.6, 2.6, 12, podiumMaterial, frontX - 2.3, 1.3, 0);
 
-    // 弧形顶棚：沿长度方向放样的拱面
-    const roofBaseY = 8.6;
-    const peak = 3.2;
-    const x0 = backX - 2.2;
-    const x1 = frontX + 3.5;
-    const segmentsX = 18;
-    const segmentsZ = 10;
-    const positions = [];
-    const indices = [];
-    for (let j = 0; j <= segmentsZ; j++) {
-      const z = -g.length / 2 + (g.length / segmentsZ) * j;
-      for (let i = 0; i <= segmentsX; i++) {
-        const u = i / segmentsX;
-        const x = x0 + (x1 - x0) * u;
-        const y = roofBaseY + peak * Math.sin(Math.PI * u);
-        positions.push(x, y, z);
+    // 看台后墙（顶棚后支点）
+    box(1.4, 8.4, L, concrete, backX - 0.7, 4.2, 0);
+
+    // 拱形顶棚：拱跨全长（两端各挑出 3.5m），前缘比后缘高 1.2m；棚顶/棚底两层 + 四周封边
+    const halfL = L / 2 + 3.5;
+    const x0 = backX - 2.6;
+    const x1 = frontX + 3.6;
+    const roofBaseY = 8.8;
+    const roofRise = 5.0;
+    const tilt = 1.2;
+    const thick = 0.6;
+    const NU = 24;
+    const NV = 6;
+    const roofY = (u, v) => roofBaseY + roofRise * (1 - (2 * u - 1) ** 2) + tilt * v;
+    const pt = (i, j, dy) => {
+      const u = i / NU;
+      const v = j / NV;
+      return [x0 + (x1 - x0) * v, roofY(u, v) + dy, -halfL + 2 * halfL * u];
+    };
+    const surface = (dy) => {
+      const positions = [];
+      const indices = [];
+      for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) positions.push(...pt(i, j, dy));
+      for (let j = 0; j < NV; j++) {
+        for (let i = 0; i < NU; i++) {
+          const a = j * (NU + 1) + i;
+          const b = a + 1;
+          const c = a + NU + 1;
+          const d = c + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      return geometry;
+    };
+    add(surface(0), roofTop);
+    add(surface(-thick), roofUnder, 0, 0, 0, false);
+
+    const bandPositions = [];
+    const quad = (a, b, c, d) => bandPositions.push(...a, ...b, ...c, ...a, ...c, ...d);
+    for (let i = 0; i < NU; i++) {
+      quad(pt(i, NV, 0), pt(i + 1, NV, 0), pt(i + 1, NV, -thick), pt(i, NV, -thick));
+      quad(pt(i, 0, 0), pt(i + 1, 0, 0), pt(i + 1, 0, -thick), pt(i, 0, -thick));
+    }
+    for (let j = 0; j < NV; j++) {
+      quad(pt(0, j, 0), pt(0, j + 1, 0), pt(0, j + 1, -thick), pt(0, j, -thick));
+      quad(pt(NU, j, 0), pt(NU, j + 1, 0), pt(NU, j + 1, -thick), pt(NU, j, -thick));
+    }
+    strip(bandPositions, trimMaterial);
+
+    // 棚下钢梁：沿进深方向 9 道，跟着棚面倾斜
+    const ribLen = Math.hypot(x1 - x0, tilt);
+    const ribAngle = Math.atan2(tilt, x1 - x0);
+    for (let k = 0; k <= 8; k++) {
+      const u = k / 8;
+      const rib = box(ribLen, 0.55, 0.4, steel, (x0 + x1) / 2, roofY(u, 0.5) - thick - 0.3, -halfL + 2 * halfL * u, false);
+      rib.rotation.z = ribAngle;
+    }
+
+    // 沿长度方向的两道拱形檩条（竖向薄板，跟随拱线）
+    for (const v of [0.3, 0.7]) {
+      const x = x0 + (x1 - x0) * v;
+      const positions = [];
+      for (let i = 0; i < NU; i++) {
+        const ya = roofY(i / NU, v) - thick - 0.05;
+        const yb = roofY((i + 1) / NU, v) - thick - 0.05;
+        const za = -halfL + (2 * halfL * i) / NU;
+        const zb = -halfL + (2 * halfL * (i + 1)) / NU;
+        positions.push(x, ya, za, x, yb, zb, x, yb - 0.5, zb, x, ya, za, x, yb - 0.5, zb, x, ya - 0.5, za);
+      }
+      strip(positions, steel);
+    }
+
+    // 后墙上部封到棚底（跟随拱线）
+    const wallX = backX - 0.7;
+    const vWall = (wallX - x0) / (x1 - x0);
+    const infill = [];
+    for (let i = 0; i < NU; i++) {
+      const za = -halfL + (2 * halfL * i) / NU;
+      const zb = -halfL + (2 * halfL * (i + 1)) / NU;
+      if (Math.abs(za) >= L / 2 && Math.abs(zb) >= L / 2) continue;
+      const ya = roofY(i / NU, vWall) - thick;
+      const yb = roofY((i + 1) / NU, vWall) - thick;
+      infill.push(wallX, 8.4, za, wallX, yb, zb, wallX, 8.4, zb, wallX, 8.4, za, wallX, ya, za, wallX, yb, zb);
+    }
+    strip(infill, concrete);
+
+    // 两端立柱（棚脚）
+    for (const s of [-1, 1]) {
+      const z = s * (L / 2 + 1.6);
+      const u = (z + halfL) / (2 * halfL);
+      for (const x of [backX - 0.7, frontX - 0.6]) {
+        const h = roofY(u, (x - x0) / (x1 - x0)) - thick;
+        box(0.7, h, 0.7, concrete, x, h / 2, z);
       }
     }
-    for (let j = 0; j < segmentsZ; j++) {
-      for (let i = 0; i < segmentsX; i++) {
-        const a = j * (segmentsX + 1) + i;
-        const b = a + 1;
-        const c = a + segmentsX + 1;
-        const d = c + 1;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-    const roofGeometry = new THREE.BufferGeometry();
-    roofGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    roofGeometry.setIndex(indices);
-    roofGeometry.computeVertexNormals();
-    const roof = new THREE.Mesh(roofGeometry, roofMaterial);
-    roof.castShadow = true;
-    roof.receiveShadow = false;
-    group.add(roof);
-
-    // 顶棚前缘横梁
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, g.length), trimMaterial);
-    fascia.position.set(x1, roofBaseY + 0.2, 0);
-    fascia.castShadow = true;
-    group.add(fascia);
   }
 
   addCourts() {
