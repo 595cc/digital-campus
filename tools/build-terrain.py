@@ -120,8 +120,11 @@ out = f"""// 自动生成，勿手改。运行 python tools/build-terrain.py
 export const TERRAIN_SIZE = {SIZE:.0f};
 export const TERRAIN_N = {N};
 export const TERRAIN_DATUM = {datum:.1f};
-// 校内地面平面拟合（相对原点）：h = a + b*x + c*z，已在边界环上与 DSM 均值对齐
-export const TERRAIN_CAMPUS_PLANE = [{coef[0]:.3f}, {coef[1]:.6f}, {coef[2]:.6f}];
+// 校内地面：已按要求取消坡度（整片校园水平），只保留两处绿山的抬升场。
+// 原来的稳健平面拟合 h = {coef[0]:.3f} + {coef[1]:.6f}x + {coef[2]:.6f}z（东西坡 {coef[1]*100:.2f}%、南北 {coef[2]*100:.2f}%）仍留在
+// tools/build-terrain.py 里备查；抬升场 campusHills.js 是按那个平面算的残差，
+// 平面归零后绿山的形状与相对地面的高度不变，只是绝对标高整体下移。
+export const TERRAIN_CAMPUS_PLANE = [0, 0, 0];
 export const TERRAIN_B64 = '{b64}';
 """
 open(f'{ROOT}/src/campus/terrainData.js', 'w', encoding='utf-8').write(out)

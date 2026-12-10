@@ -1,17 +1,21 @@
 # -*- coding: utf-8 -*-
-"""校内两处绿山：平面坡面之上叠加真实起伏。
+"""校内两处绿山：地面之上叠加真实起伏。
 
 输入（全部是现有数据，不引入新的外部数据源）：
   src/campus/campusDtm.js      tools/build-campus-dtm.py 生成的校内真实地面（DTM）
   _ref/landscape-v2.json       树（判林地）、水体/田径场/球场（判平台）
   校园地图 _ref/refs/plan-map.jpg 上标注的两处「绿山」（人工读图后转成场景坐标的包围盒）
 
-输出：src/campus/campusHills.js —— 网格与 DTM 同节点，值 = 绿山相对平面坡面的抬升（分米，>=0）
+输出：src/campus/campusHills.js —— 网格与 DTM 同节点，值 = 绿山相对地面的抬升（分米，>=0）
 
 做法：campusAt(x,z) = 平面(x,z) + hill(x,z)
   hill = max(0, DTM - 平面) * 掩膜
   掩膜 = 林地密度（树）∪ 平台（水体/田径场/球场，保持水平）∈ 两处绿山包围盒（边缘 50m 渐隐）
-其余校园范围仍是第 3 步的平面坡面，默认模式（校内平整）完全不受影响。
+
+注意：运行时平面已按要求归零（TERRAIN_CAMPUS_PLANE = [0,0,0]，整片校园水平）。
+本脚本仍按拟合平面算残差 —— 现有 campusHills.js 就是这样生成的，平面归零后
+绿山形状与相对地面的高度不变。重新运行本脚本会得到同样的抬升场（相对拟合平面），
+若要让脚本改用水平面，需同时重新确认绿山高度。
 """
 import base64
 import json
@@ -216,8 +220,10 @@ def main():
     b64 = base64.b64encode(np.round(hill * 10).astype('<i2').tobytes()).decode('ascii')
     with open(out, 'w', encoding='utf-8', newline='\n') as f:
         f.write('// 自动生成，勿手改。运行 python tools/build-campus-hills.py\n')
-        f.write('// 校内两处绿山相对平面坡面的抬升（米），网格与 campusDtm.js 同节点\n')
-        f.write('// campusAt(x,z) = -8.004 + 0.027340x + 0.007151z + 本网格双线性采样\n')
+        f.write('// 校内两处绿山相对地面的抬升（米），网格与 campusDtm.js 同节点\n')
+        f.write('// 注意：本文件是按「平面坡面 h = %.3f + %.6fx + %.6fz」算的残差生成的；\n' % (PLANE_C, PLANE_AX, PLANE_AZ))
+        f.write('//       运行时平面已按要求归零（校内水平），绿山形状与相对地面的高度不变。\n')
+        f.write('//       要重新生成请先确认是否仍用拟合平面，否则绿山形状会变。\n')
         f.write('export const CAMPUS_HILL_X0 = %.2f;\n' % x0)
         f.write('export const CAMPUS_HILL_Z0 = %.2f;\n' % z0)
         f.write('export const CAMPUS_HILL_STEP = %.5f;\n' % step)

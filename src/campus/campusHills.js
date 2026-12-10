@@ -1,6 +1,8 @@
 // 自动生成，勿手改。运行 python tools/build-campus-hills.py
-// 校内两处绿山相对平面坡面的抬升（米），网格与 campusDtm.js 同节点
-// campusAt(x,z) = -8.004 + 0.027340x + 0.007151z + 本网格双线性采样
+// 校内两处绿山相对地面的抬升（米），网格与 campusDtm.js 同节点
+// 注意：本文件是按「平面坡面 h = -8.004 + 0.027340x + 0.007151z」算的残差生成的；
+//       运行时平面已按要求归零（校内水平），绿山形状与相对地面的高度不变。
+//       要重新生成请先确认是否仍用拟合平面，否则绿山形状会变。
 export const CAMPUS_HILL_X0 = -519.69;
 export const CAMPUS_HILL_Z0 = -897.64;
 export const CAMPUS_HILL_STEP = 31.49606;
