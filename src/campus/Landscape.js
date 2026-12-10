@@ -342,13 +342,23 @@ export class Landscape {
     trees.forEach(([x, z, radius], index) => {
       const s = (radius || 7) / 7;
       // 树冠底盘有半径：坡陡的地方只取中心高度会把底盘边缘埋进地里，
-      // 取「中心 + 底盘圆周 6 点」的最高地形作树根高度。
+      // 取「中心 + 底盘圆周」的最高地形作树根高度。
+      // 坡面模式下按 ConeGeometry 的 5 个分段角取点（圆周 10 点：5 个底盘顶点 + 5 条弦的中点），
+      // 底盘每个顶点脚下的地形都被覆盖到；默认模式保持原来的 6 点取样，与改动前逐像素一致。
       let ground = heightAt(x, z);
       const r = 3.4 * s;
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
-        if (h > ground) ground = h;
+      if (isCampusSlope()) {
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2;
+          const h = heightAt(x + Math.sin(a) * r, z + Math.cos(a) * r);
+          if (h > ground) ground = h;
+        }
+      } else {
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
+          if (h > ground) ground = h;
+        }
       }
       position.set(x, 0.15 + ground, z);
       scale.set(s, s * (0.9 + ((x * 7 + z * 3) % 10) / 40), s);
