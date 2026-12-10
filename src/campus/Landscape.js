@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import data from '../../_ref/landscape-v2.json';
+import greenData from '../../_ref/green-v2.json';
 import buildingData from '../../_ref/buildings-v2.json';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS } from '../core/Config.js';
@@ -15,7 +16,31 @@ export class Landscape {
     this.addWater();
     this.addTracks();
     this.addCourts();
+    this.addLawns();
     this.addTrees();
+  }
+
+  // 草坪/林下地面：卫星植被掩膜矢量化（tools/build-green.py → _ref/green-v2.json），白模阶段平涂。
+  // 默认模式用全部绿地（山上是平的林下地面）；坡面模式只用山外平地部分，山上由地形 hillGrass 着色，
+  // 平面草坪留在那里会被山体地形盖住。平面放在 0.19：地面 0.15 之上、路面 0.22 之下。
+  addLawns() {
+    const patches = isCampusSlope() ? greenData.lawnsFlat : greenData.lawns;
+    const geometries = [];
+    for (const patch of patches) {
+      const shape = new THREE.Shape(patch.outer.map(([x, z]) => new THREE.Vector2(x, -z)));
+      for (const hole of patch.holes) {
+        shape.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
+      }
+      const geometry = new THREE.ShapeGeometry(shape);
+      geometry.rotateX(-Math.PI / 2);
+      geometries.push(geometry);
+    }
+    if (!geometries.length) return;
+    const material = new THREE.MeshStandardMaterial({ color: COLORS.lawn, roughness: 1 });
+    const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
+    mesh.position.y = 0.19;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
   }
 
   addRoads() {

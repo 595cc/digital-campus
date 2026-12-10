@@ -18,6 +18,8 @@ export const COLORS = {
   trees: [0x4e7a4a, 0x5d8a52, 0x6b9459],
   // 两处绿山的林下地面（卫星影像里林地比裸地暗、偏绿），只在 ?terrain=campus 生效
   hillGrass: 0x7f9a72,
+  // 草坪/林下地面（卫星植被掩膜矢量化，tools/build-green.py → _ref/green-v2.json），两种模式都生效
+  lawn: 0x93b07d,
   // 立面墙色：当前为白模阶段，统一用浅灰便于核对体量
   // （实景色为红砖 + 白窗带，待逐栋建筑档案完成后按楼恢复）
   buildings: {
