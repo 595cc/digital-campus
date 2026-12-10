@@ -146,11 +146,40 @@ export class Landscape {
     const frontX = g.depth / 2;
     const backX = -g.depth / 2;
 
-    // 以看台中心为原点建组，便于整体平移/旋转
+    // 以看台中心为原点建组，便于整体平移/旋转。
+    // 看台是 80m 长的刚性结构：基准高度取占地范围内的最高地形（只取中心会把低端埋进坡里），
+    // 低端露出的空隙用一段混凝土基座封住。
+    const rot = -THREE.MathUtils.degToRad(g.rotation || 0);
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    let top = -Infinity;
+    let low = Infinity;
+    for (const lx of [frontX, backX - 1.4]) {
+      for (const lz of [-g.length / 2, 0, g.length / 2]) {
+        // 组内局部坐标 → 世界坐标（绕 y 旋转 rot）
+        const wx = g.x + lx * cos + lz * sin;
+        const wz = g.z - lx * sin + lz * cos;
+        const h = heightAt(wx, wz);
+        if (h > top) top = h;
+        if (h < low) low = h;
+      }
+    }
     const group = new THREE.Group();
-    group.position.set(g.x, heightAt(g.x, g.z), g.z);
-    group.rotation.y = -THREE.MathUtils.degToRad(g.rotation || 0);
+    group.position.set(g.x, top, g.z);
+    group.rotation.y = rot;
     this.group.add(group);
+
+    if (top - low > 0.05) {
+      const plinthHeight = top - (low - 0.6);
+      const plinth = new THREE.Mesh(
+        new THREE.BoxGeometry(frontX - (backX - 1.4), plinthHeight, g.length),
+        backMaterial
+      );
+      plinth.position.set((frontX + backX - 1.4) / 2, -plinthHeight / 2, 0);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      group.add(plinth);
+    }
 
     // 坐席分三段：两端蓝色、中间红色
     const sections = [
@@ -312,7 +341,16 @@ export class Landscape {
 
     trees.forEach(([x, z, radius], index) => {
       const s = (radius || 7) / 7;
-      position.set(x, 0.15 + heightAt(x, z), z);
+      // 树冠底盘有半径：坡陡的地方只取中心高度会把底盘边缘埋进地里，
+      // 取「中心 + 底盘圆周 6 点」的最高地形作树根高度。
+      let ground = heightAt(x, z);
+      const r = 3.4 * s;
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
+        if (h > ground) ground = h;
+      }
+      position.set(x, 0.15 + ground, z);
       scale.set(s, s * (0.9 + ((x * 7 + z * 3) % 10) / 40), s);
       matrix.compose(position, quaternion, scale);
       mesh.setMatrixAt(index, matrix);

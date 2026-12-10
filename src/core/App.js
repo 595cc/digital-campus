@@ -46,14 +46,17 @@ export class App {
 
     this.campus = new Campus(this.scene);
     this.landscape = new Landscape(this.scene);
-    this.labels = new Labels(this.scene);
+    this.labels = new Labels(this.scene, this.campus);
     this.gate = new Gate(this.scene, { x: 42, z: -482 });
     this.addGround();
     this.addLights(this.campus.bounds.center);
 
     // 所有静态内容建完后统一合批：draw call 由网格数降到渲染状态数
+    // ?nomerge=1 保留逐栋网格，供定位「某个顶点属于哪栋楼」这类核对用
     const mergeStart = performance.now();
-    this.batches = mergeStatic(this.scene);
+    this.batches = new URLSearchParams(window.location.search).has('nomerge')
+      ? []
+      : mergeStatic(this.scene);
     this.mergeMs = Math.round(performance.now() - mergeStart);
 
     this.camera = new THREE.PerspectiveCamera(

@@ -4,9 +4,16 @@ import { heightAt } from './Terrain.js';
 
 // 楼名标签：Sprite 始终面向相机，屏幕尺寸固定，按相机距离淡出
 export class Labels {
-  constructor(scene) {
+  constructor(scene, campus) {
     this.group = new THREE.Group();
     scene.add(this.group);
+
+    // 标签要立在楼顶上方：基准用楼板实际抬到的高度（坡面模式下比中心地形高），
+    // 没有抬升记录时退回中心地形高度。
+    const baseOf = (building) => {
+      const info = campus && campus.lifts && campus.lifts.get(building.id);
+      return info ? info.lift : heightAt(building.x, building.z);
+    };
 
     this.items = [];
     for (const building of data.buildings) {
@@ -14,7 +21,7 @@ export class Labels {
       const sprite = makeLabelSprite(building.name);
       sprite.position.set(
         building.x,
-        (building.height || 15) + 10 + heightAt(building.x, building.z),
+        (building.height || 15) + 10 + baseOf(building),
         building.z
       );
       this.group.add(sprite);

@@ -66,7 +66,9 @@ export class Campus {
   buildPickProxies() {
     this.pickProxies = [];
     const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-    const baseY = isTerrainEnabled() ? (building) => this.baseOf(building).max : () => 0;
+    const baseY = isTerrainEnabled()
+      ? (building) => (this.lifts && this.lifts.get(building.id) ? this.lifts.get(building.id).lift : this.baseOf(building).max)
+      : () => 0;
 
     for (const building of data.buildings) {
       const height = building.height || (building.floors || 1) * 3.3;
@@ -417,24 +419,96 @@ export class Campus {
     }
   }
 
-  // 建筑贴地：每栋楼取轮廓上的最高地形点作地坪，把该楼的网格整体抬到地坪高度；
+  // 建筑贴地：每栋楼取轮廓上的最高地形点作地坪，把该楼所有网格整体抬到地坪高度；
   // 跨坡的楼再补一段勒脚，向下延伸到最低地形点以下，避免悬空。地形关闭时整段跳过。
+  //
+  // 两条铁律（之前楼被埋 / 楼体各部分错位都是栽在这两条上）：
+  //  1. 网格归属按 userData 认楼，不按包围盒中心猜。模块用 group 偏移定位时，
+  //     中心会落到局部原点，buildingAt 就认成原点附近的另一栋楼。
+  //  2. 同一栋楼的所有网格必须用同一个抬升量，否则窗、墙、屋顶会错开。
   applyTerrain() {
     if (!isTerrainEnabled()) return;
+    const t0 = performance.now();
     // 模块用 group 偏移定位（如立美楼 group.position = 楼中心），而此时场景还没渲染过，
-    // 父级 matrixWorld 还是单位阵：不先刷新，setFromObject 拿到的是网格的局部中心（≈原点），
-    // buildingAt 就会认成原点附近的那栋楼，楼被按别人的地坪抬 —— 直接陷进地里。
+    // 父级 matrixWorld 还是单位阵：不先刷新，setFromObject 拿到的是网格的局部中心。
     this.group.updateMatrixWorld(true);
+
     const box = new THREE.Box3();
     const center = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const groups = new Map(); // building.id -> { building, meshes, top, bottom }
+
     for (const mesh of this.meshes) {
-      box.setFromObject(mesh);
-      box.getCenter(center);
-      const building = this.buildingAt(center.x, center.z);
+      let building = mesh.userData && mesh.userData.id ? mesh.userData : null;
+      if (!building) {
+        box.setFromObject(mesh);
+        box.getCenter(center);
+        building = this.buildingAt(center.x, center.z);
+      }
       if (!building) continue;
-      mesh.position.y += this.baseOf(building).max;
+
+      let g = groups.get(building.id);
+      if (!g) {
+        g = { building, meshes: [], top: -Infinity, bottom: Infinity };
+        groups.set(building.id, g);
+      }
+      g.meshes.push(mesh);
+
+      // 网格自己的顶点脚下就是地形：地坪不能低于它（外挑雨棚、连廊、台阶这类超出轮廓的部分也算），
+      // 否则那部分会被地面埋掉。按楼取最高点，不是按网格 —— 同一栋楼各部分必须一起抬。
+      const pos = mesh.geometry && mesh.geometry.attributes.position;
+      if (pos) {
+        if (mesh.isInstancedMesh) {
+          // 实例化网格（致知楼的窗、柱等重复构件）：逐实例取包围盒角点
+          const corners = [
+            [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5],
+            [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5],
+          ];
+          const local = new THREE.Matrix4();
+          const world = new THREE.Matrix4();
+          const step = Math.max(1, Math.floor(mesh.count / 200));
+          for (let i = 0; i < mesh.count; i += step) {
+            mesh.getMatrixAt(i, local);
+            world.multiplyMatrices(mesh.matrixWorld, local);
+            for (const c of corners) {
+              v.set(c[0], c[1], c[2]).applyMatrix4(world);
+              const h = heightAt(v.x, v.z);
+              if (h > g.top) g.top = h;
+              if (h < g.bottom) g.bottom = h;
+            }
+          }
+        } else {
+          const step = Math.max(1, Math.floor(pos.count / 60));
+          for (let i = 0; i < pos.count; i += step) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+            const h = heightAt(v.x, v.z);
+            if (h > g.top) g.top = h;
+            if (h < g.bottom) g.bottom = h;
+          }
+        }
+      }
+    }
+
+    this.lifts = new Map(); // building.id -> { lift, bottom }
+    this.audit = [];
+    for (const g of groups.values()) {
+      const range = this.baseOf(g.building);
+      const lift = Math.max(range.max, g.top);
+      const bottom = Math.min(range.min, g.bottom);
+      for (const mesh of g.meshes) mesh.position.y += lift;
+      this.lifts.set(g.building.id, { lift, bottom });
+      this.audit.push({
+        id: g.building.id,
+        meshes: g.meshes.length,
+        lift,
+        bottom,
+        range,
+        meshTop: g.top,
+        meshBottom: g.bottom,
+      });
     }
     this.buildPlinths();
+    this.auditMs = Math.round(performance.now() - t0);
   }
 
   // 每栋楼的地形高差范围（按 id 缓存）
@@ -474,8 +548,13 @@ export class Campus {
   buildPlinths() {
     const material = new THREE.MeshStandardMaterial({ color: 0x9a9f9c, roughness: 0.95 });
     for (const building of data.buildings) {
-      const { min, max } = this.baseOf(building);
-      if (max - min < 0.05) continue;
+      const range = this.baseOf(building);
+      // 勒脚顶面必须等于楼板实际抬到的高度（applyTerrain 算出的 lift），
+      // 底面延伸到最低地形点以下 0.6m，否则勒脚和楼板对不上、楼板下会露缝。
+      const info = this.lifts && this.lifts.get(building.id);
+      const top = info ? info.lift : range.max;
+      const low = info ? info.bottom : range.min;
+      if (top - low < 0.05) continue;
 
       for (const part of building.parts || (building.polygon ? [[building.polygon]] : [])) {
         const [outer, ...holes] = part;
@@ -497,8 +576,8 @@ export class Campus {
           shape.holes.push(path);
         }
 
-        const bottom = min - 0.6;
-        const geometry = new THREE.ExtrudeGeometry(shape, { depth: max - bottom, bevelEnabled: false });
+        const bottom = low - 0.6;
+        const geometry = new THREE.ExtrudeGeometry(shape, { depth: top - bottom, bevelEnabled: false });
         geometry.rotateX(-Math.PI / 2);
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.y = bottom;
