@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import data from '../../_ref/landscape-v2.json';
+import buildingData from '../../_ref/buildings-v2.json';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS } from '../core/Config.js';
 import { heightAt, drapeGeometry, isCampusSlope } from './Terrain.js';
 
@@ -440,54 +442,96 @@ export class Landscape {
 
   addTrees() {
     const trees = data.trees;
-    const geometry = new THREE.ConeGeometry(3.4, 9, 5);
-    geometry.translate(0, 4.5, 0);
+    const boundary = buildingData.meta.boundary_m;
+    const insideCampus = (x, z) => {
+      let inside = false;
+      for (let i = 0, j = boundary.length - 1; i < boundary.length; j = i++) {
+        const [xi, zi] = boundary[i];
+        const [xj, zj] = boundary[j];
+        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      return inside;
+    };
+    // 两处绿山范围（与 tools/build-campus-hills.py 的 HILLS 一致）：山上和校外的树按针叶林处理，
+    // 校内的行道树/庭院树按阔叶处理（实景里校内是圆冠阔叶树，山上是密林）
+    const HILL_BOXES = [
+      [288, 600, -181, 200],
+      [120, 361, -390, -181],
+    ];
+    const onHill = (x, z) => HILL_BOXES.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
 
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-    const mesh = new THREE.InstancedMesh(geometry, material, trees.length);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    // 针叶：两层锥形树冠 + 矮树干；阔叶：两团圆冠 + 高树干（白模阶段，只做造型，平涂色）
+    const coniferCrown = mergeGeometries([
+      new THREE.ConeGeometry(3.4, 6, 6).translate(0, 4.8, 0),
+      new THREE.ConeGeometry(2.3, 5, 6).translate(0, 7.1, 0),
+    ]);
+    const coniferTrunk = new THREE.CylinderGeometry(0.3, 0.42, 2.4, 5).translate(0, 1.2, 0);
+    const broadleafCrown = mergeGeometries([
+      new THREE.IcosahedronGeometry(3.4, 1).scale(1, 0.82, 1).translate(0, 6, 0),
+      new THREE.IcosahedronGeometry(2.1, 1).translate(1.7, 5, 0.9),
+    ]);
+    const broadleafTrunk = new THREE.CylinderGeometry(0.3, 0.45, 4.4, 5).translate(0, 2.2, 0);
 
+    const conifers = [];
+    const broadleafs = [];
+    for (const tree of trees) {
+      (insideCampus(tree[0], tree[1]) && !onHill(tree[0], tree[1]) ? broadleafs : conifers).push(tree);
+    }
+
+    const crownMaterial = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6e6257, roughness: 0.95 });
     const matrix = new THREE.Matrix4();
     const color = new THREE.Color();
     const position = new THREE.Vector3();
     const quaternion = new THREE.Quaternion();
     const scale = new THREE.Vector3();
+    const palette = COLORS.trees;
 
-    trees.forEach(([x, z, radius], index) => {
-      const s = (radius || 7) / 7;
-      // 树冠底盘有半径：坡陡的地方只取中心高度会把底盘边缘埋进地里，
-      // 取「中心 + 底盘圆周」的最高地形作树根高度。
-      // 坡面模式下按 ConeGeometry 的 5 个分段角取点（圆周 10 点：5 个底盘顶点 + 5 条弦的中点），
-      // 底盘每个顶点脚下的地形都被覆盖到；默认模式保持原来的 6 点取样，与改动前逐像素一致。
-      let ground = heightAt(x, z);
-      const r = 3.4 * s;
-      if (isCampusSlope()) {
-        for (let k = 0; k < 10; k++) {
-          const a = (k / 10) * Math.PI * 2;
-          const h = heightAt(x + Math.sin(a) * r, z + Math.cos(a) * r);
-          if (h > ground) ground = h;
+    const build = (list, crown, trunk) => {
+      if (!list.length) return;
+      const crownMesh = new THREE.InstancedMesh(crown, crownMaterial, list.length);
+      const trunkMesh = new THREE.InstancedMesh(trunk, trunkMaterial, list.length);
+      crownMesh.castShadow = true;
+      crownMesh.receiveShadow = true;
+      trunkMesh.castShadow = true;
+
+      list.forEach(([x, z, radius], index) => {
+        const s = (radius || 7) / 7;
+        // 树冠底盘有半径：坡陡的地方只取中心高度会把底盘边缘埋进地里，
+        // 取「中心 + 底盘圆周」的最高地形作树根高度。
+        // 坡面模式下按树冠底盘的 5/6 个分段角取点（圆周 10 点），默认模式保持原来的 6 点取样。
+        let ground = heightAt(x, z);
+        const r = 3.4 * s;
+        if (isCampusSlope()) {
+          for (let k = 0; k < 10; k++) {
+            const a = (k / 10) * Math.PI * 2;
+            const h = heightAt(x + Math.sin(a) * r, z + Math.cos(a) * r);
+            if (h > ground) ground = h;
+          }
+        } else {
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
+            if (h > ground) ground = h;
+          }
         }
-      } else {
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
-          if (h > ground) ground = h;
-        }
-      }
-      position.set(x, 0.15 + ground, z);
-      scale.set(s, s * (0.9 + ((x * 7 + z * 3) % 10) / 40), s);
-      matrix.compose(position, quaternion, scale);
-      mesh.setMatrixAt(index, matrix);
+        position.set(x, 0.15 + ground, z);
+        scale.set(s, s * (0.9 + ((x * 7 + z * 3) % 10) / 40), s);
+        matrix.compose(position, quaternion, scale);
+        crownMesh.setMatrixAt(index, matrix);
+        trunkMesh.setMatrixAt(index, matrix);
+        color.setHex(palette[Math.abs(x * 13 + z * 7) % palette.length]);
+        crownMesh.setColorAt(index, color);
+      });
 
-      const palette = COLORS.trees;
-      color.setHex(palette[Math.abs(x * 13 + z * 7) % palette.length]);
-      mesh.setColorAt(index, color);
-    });
+      crownMesh.instanceMatrix.needsUpdate = true;
+      trunkMesh.instanceMatrix.needsUpdate = true;
+      if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
+      this.group.add(crownMesh, trunkMesh);
+    };
 
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    this.group.add(mesh);
+    build(conifers, coniferCrown, coniferTrunk);
+    build(broadleafs, broadleafCrown, broadleafTrunk);
   }
 }
 
