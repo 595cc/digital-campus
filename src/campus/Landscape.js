@@ -126,10 +126,10 @@ export class Landscape {
 
   // 西侧观众席：拱形大顶棚 + 蓝/红分区阶梯坐席 + 中央主席台 + 前排栏板与横幅
   // 依据实景照片（校运会正面全景、2020 校运会侧前方近景、2025 运动会侧前方、五四仪式正面、招生航拍俯视、新校区航拍斜视）：
-  //   - 顶棚是沿看台长度方向的浅拱：拱脚落在两端立柱，中部比两端高约 5m；前缘比后缘高约 1.2m
+  //   - 顶棚是沿看台长度方向的浅拱：拱脚落在两端立柱，中部比两端高约 5m；前缘比后缘高约 1.2m，后缘平面略向外凸
   //   - 棚顶浅灰白、棚底深灰，棚下能看到沿进深方向的钢梁和沿长度方向的拱形檩条；看台背面封到棚底
-  //   - 坐席是混凝土台阶上的成排座椅：两端蓝色、中间红色（红区约占全长 30%），红蓝之间是混凝土台阶通道
-  //   - 中央主席台在前排，红色台体；前排栏板上挂红底横幅
+  //   - 坐席是混凝土台阶上的一把把座椅：两端蓝色、中间红色（红区约占全长 30%），红蓝之间是混凝土台阶通道
+  //   - 中央主席台在前排，红色台体；前排栏板上挂红底横幅；后墙背面有门洞和高窗
   addGrandstand() {
     const g = data.grandstand;
     if (!g) return;
@@ -140,6 +140,7 @@ export class Landscape {
     const aisleMaterial = new THREE.MeshStandardMaterial({ color: 0x979c99, roughness: 0.95 });
     const podiumMaterial = new THREE.MeshStandardMaterial({ color: 0x8d3b31, roughness: 0.85 });
     const bannerMaterial = new THREE.MeshStandardMaterial({ color: 0xc23a2e, roughness: 0.8 });
+    const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x3c4043, roughness: 0.9 });
     const roofTop = new THREE.MeshStandardMaterial({ color: 0xdfe2e0, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide });
     const roofUnder = new THREE.MeshStandardMaterial({ color: 0x5a6063, roughness: 0.9, side: THREE.DoubleSide });
     const steel = new THREE.MeshStandardMaterial({ color: 0xb4b9b8, roughness: 0.7, metalness: 0.2, side: THREE.DoubleSide });
@@ -190,6 +191,23 @@ export class Landscape {
       geometry.computeVertexNormals();
       return add(geometry, material, 0, 0, 0, cast);
     };
+    // 一堆盒子烘成一个网格（[cx, cy, cz, w, h, d] 列表），座椅这种上千个的小件用它
+    const unit = new THREE.BoxGeometry(1, 1, 1).toNonIndexed().attributes.position.array;
+    const bakeBoxes = (list, material, cast = false) => {
+      const positions = new Float32Array(list.length * unit.length);
+      let k = 0;
+      for (const [cx, cy, cz, w, h, d] of list) {
+        for (let i = 0; i < unit.length; i += 3) {
+          positions[k++] = cx + unit[i] * w;
+          positions[k++] = cy + unit[i + 1] * h;
+          positions[k++] = cz + unit[i + 2] * d;
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.computeVertexNormals();
+      return add(geometry, material, 0, 0, 0, cast);
+    };
 
     if (top - low > 0.05) {
       const plinthHeight = top - (low - 0.6);
@@ -206,24 +224,34 @@ export class Landscape {
       { from: redHalf - aisleHalf, to: redHalf + aisleHalf, material: null },
       { from: redHalf + aisleHalf, to: L / 2, material: seatsBlue },
     ];
+    const seatPitch = 0.52;
+    const seatLists = new Map([
+      [seatsBlue, []],
+      [seatsRed, []],
+    ]);
     for (let i = 0; i < g.tiers; i++) {
       const h = rise * (i + 1);
       const x = frontX - (i + 0.5) * tierDepth;
-      const zc = (band) => (band.from + band.to) / 2;
       for (const band of bands) {
         const length = band.to - band.from;
+        const zc = (band.from + band.to) / 2;
         if (!band.material) {
           // 台阶通道：混凝土踏步 + 每级前面加半级
-          box(tierDepth, h, length, aisleMaterial, x, h / 2, zc(band), false);
+          box(tierDepth, h, length, aisleMaterial, x, h / 2, zc, false);
           const hs = rise * (i + 0.5);
-          box(tierDepth / 2, hs, length, aisleMaterial, frontX - i * tierDepth - tierDepth / 4, hs / 2, zc(band), false);
+          box(tierDepth / 2, hs, length, aisleMaterial, frontX - i * tierDepth - tierDepth / 4, hs / 2, zc, false);
           continue;
         }
-        // 混凝土台阶 + 台阶后半部的一排座椅（椅背高出踏面 0.42m）
-        box(tierDepth, h, length, concrete, x, h / 2, zc(band));
-        box(0.5, 0.42, length - 0.4, band.material, frontX - (i + 1) * tierDepth + 0.4, h + 0.21, zc(band), false);
+        // 混凝土台阶 + 台阶后半部的一把把座椅（0.46m 宽，间距 0.52m）
+        box(tierDepth, h, length, concrete, x, h / 2, zc);
+        const n = Math.floor((length - 0.3) / seatPitch);
+        const start = zc - ((n - 1) * seatPitch) / 2;
+        for (let k = 0; k < n; k++) {
+          seatLists.get(band.material).push([frontX - (i + 1) * tierDepth + 0.42, h + 0.19, start + k * seatPitch, 0.46, 0.38, 0.46]);
+        }
       }
     }
+    for (const [material, list] of seatLists) bakeBoxes(list, material);
 
     // 前排栏板 + 中央横幅
     box(0.3, 1.1, L, concrete, frontX + 0.15, 0.55, 0);
@@ -232,13 +260,21 @@ export class Landscape {
     // 中央主席台
     box(4.6, 2.6, 12, podiumMaterial, frontX - 2.3, 1.3, 0);
 
-    // 看台后墙（顶棚后支点）
+    // 看台后墙（顶棚后支点）+ 背面门洞/高窗 + 内侧（最高排后面）门洞
     box(1.4, 8.4, L, concrete, backX - 0.7, 4.2, 0);
+    const openings = [];
+    for (let k = 0; k < 10; k++) {
+      const z = -L / 2 + 4 + k * 8;
+      openings.push([backX - 1.45, 1.2, z, 0.1, 2.4, 2.0]);
+      openings.push([backX - 1.45, 5.7, z, 0.1, 1.3, 2.4]);
+      openings.push([backX + 0.05, 6.6, z, 0.1, 2.2, 3.0]);
+    }
+    bakeBoxes(openings, darkMaterial);
 
-    // 拱形顶棚：拱跨全长（两端各挑出 3.5m），前缘比后缘高 1.2m；棚顶/棚底两层 + 四周封边
+    // 拱形顶棚：拱跨全长（两端各挑出 3.5m），前缘比后缘高 1.2m，后缘平面向外凸 1.4m；棚顶/棚底两层 + 四周封边
     const halfL = L / 2 + 3.5;
-    const x0 = backX - 2.6;
     const x1 = frontX + 3.6;
+    const x0At = (u) => backX - 2.6 - 1.4 * (1 - (2 * u - 1) ** 2);
     const roofBaseY = 8.8;
     const roofRise = 5.0;
     const tilt = 1.2;
@@ -249,7 +285,8 @@ export class Landscape {
     const pt = (i, j, dy) => {
       const u = i / NU;
       const v = j / NV;
-      return [x0 + (x1 - x0) * v, roofY(u, v) + dy, -halfL + 2 * halfL * u];
+      const xa = x0At(u);
+      return [xa + (x1 - xa) * v, roofY(u, v) + dy, -halfL + 2 * halfL * u];
     };
     const surface = (dy) => {
       const positions = [];
@@ -286,38 +323,43 @@ export class Landscape {
     strip(bandPositions, trimMaterial);
 
     // 棚下钢梁：沿进深方向 9 道，跟着棚面倾斜
-    const ribLen = Math.hypot(x1 - x0, tilt);
-    const ribAngle = Math.atan2(tilt, x1 - x0);
+    const ribAngle = Math.atan2(tilt, x1 - (backX - 2.6 - 1.4));
     for (let k = 0; k <= 8; k++) {
       const u = k / 8;
-      const rib = box(ribLen, 0.55, 0.4, steel, (x0 + x1) / 2, roofY(u, 0.5) - thick - 0.3, -halfL + 2 * halfL * u, false);
+      const xa = x0At(u);
+      const rib = box(Math.hypot(x1 - xa, tilt), 0.55, 0.4, steel, (xa + x1) / 2, roofY(u, 0.5) - thick - 0.3, -halfL + 2 * halfL * u, false);
       rib.rotation.z = ribAngle;
     }
 
     // 沿长度方向的两道拱形檩条（竖向薄板，跟随拱线）
     for (const v of [0.3, 0.7]) {
-      const x = x0 + (x1 - x0) * v;
       const positions = [];
       for (let i = 0; i < NU; i++) {
+        const xa = x0At(i / NU);
+        const xb = x0At((i + 1) / NU);
+        const x = [xa + (x1 - xa) * v, xb + (x1 - xb) * v];
         const ya = roofY(i / NU, v) - thick - 0.05;
         const yb = roofY((i + 1) / NU, v) - thick - 0.05;
         const za = -halfL + (2 * halfL * i) / NU;
         const zb = -halfL + (2 * halfL * (i + 1)) / NU;
-        positions.push(x, ya, za, x, yb, zb, x, yb - 0.5, zb, x, ya, za, x, yb - 0.5, zb, x, ya - 0.5, za);
+        positions.push(x[0], ya, za, x[1], yb, zb, x[1], yb - 0.5, zb, x[0], ya, za, x[1], yb - 0.5, zb, x[0], ya - 0.5, za);
       }
       strip(positions, steel);
     }
 
     // 后墙上部封到棚底（跟随拱线）
     const wallX = backX - 0.7;
-    const vWall = (wallX - x0) / (x1 - x0);
     const infill = [];
     for (let i = 0; i < NU; i++) {
-      const za = -halfL + (2 * halfL * i) / NU;
-      const zb = -halfL + (2 * halfL * (i + 1)) / NU;
+      const ua = i / NU;
+      const ub = (i + 1) / NU;
+      const za = -halfL + 2 * halfL * ua;
+      const zb = -halfL + 2 * halfL * ub;
       if (Math.abs(za) >= L / 2 && Math.abs(zb) >= L / 2) continue;
-      const ya = roofY(i / NU, vWall) - thick;
-      const yb = roofY((i + 1) / NU, vWall) - thick;
+      const xa = x0At(ua);
+      const xb = x0At(ub);
+      const ya = roofY(ua, (wallX - xa) / (x1 - xa)) - thick;
+      const yb = roofY(ub, (wallX - xb) / (x1 - xb)) - thick;
       infill.push(wallX, 8.4, za, wallX, yb, zb, wallX, 8.4, zb, wallX, 8.4, za, wallX, ya, za, wallX, yb, zb);
     }
     strip(infill, concrete);
@@ -326,8 +368,9 @@ export class Landscape {
     for (const s of [-1, 1]) {
       const z = s * (L / 2 + 1.6);
       const u = (z + halfL) / (2 * halfL);
+      const xa = x0At(u);
       for (const x of [backX - 0.7, frontX - 0.6]) {
-        const h = roofY(u, (x - x0) / (x1 - x0)) - thick;
+        const h = roofY(u, (x - xa) / (x1 - xa)) - thick;
         box(0.7, h, 0.7, concrete, x, h / 2, z);
       }
     }
