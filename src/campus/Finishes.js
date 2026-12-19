@@ -25,6 +25,8 @@ const defaults = { wall: 0xb5553d, wallLight: 0xf4ebd9, trim: 0xfaf2de, pillar: 
   base: 0xb9af9f, roof: 0x918e85, ...glass };
 
 export function finishArchitecture(model, id) {
+  // 已单独做写实材质的标杆楼（自带贴图/招牌）不再套统一调色板
+  if (model.customFinish) return;
   const palette = {...defaults, ...palettes[id]};
   if (id === 'C01') palette.glass = 0x227aa5;
   for (const [role, color] of Object.entries(palette)) {
