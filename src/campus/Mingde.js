@@ -1,245 +1,80 @@
-import * as THREE from 'three';
+import { Architecture } from './Architecture.js';
+import { entranceLayout } from './SiteLayout.js';
 
-// 明德楼（U16）白模：图书馆西侧的长条教学楼。
-// 实景为红砖竖向壁柱 + 白色水平楼板带 + 局部玻璃幕墙，5 层平屋顶。
-// 白模只用白/浅灰墙体与灰玻璃，靠楼板带出挑与壁柱明度形成立面节奏。
-// 直接按 OSM 四边形轮廓（111.4m × 20.6m 的斜置长条）拉伸，主入口朝南（尚义路一侧）。
-const HEIGHT = 20.5;
-const FLOORS = 5;
-const FH = HEIGHT / FLOORS; // 每层 4.1m
-
-export class Mingde {
-  constructor(building) {
-    this.group = new THREE.Group();
-    this.meshes = [];
-    this.building = building;
-
-    // 白模材质
-    this.wall = new THREE.MeshStandardMaterial({ color: 0xe7e4dd, roughness: 0.92 });
-    this.wallLight = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.9 });
-    this.trim = new THREE.MeshStandardMaterial({ color: 0xf9f8f5, roughness: 0.85 });
-    this.glass = new THREE.MeshStandardMaterial({ color: 0x8a969d, roughness: 0.32, metalness: 0.18 });
-    this.darkGlass = new THREE.MeshStandardMaterial({ color: 0x59666d, roughness: 0.38, metalness: 0.16 });
-    this.pillar = new THREE.MeshStandardMaterial({ color: 0xcfccc5, roughness: 0.92 });
-    this.roof = new THREE.MeshStandardMaterial({ color: 0xa9adad, roughness: 0.95 });
-    this.base = new THREE.MeshStandardMaterial({ color: 0xb8b7b2, roughness: 0.95 });
-
-    this.mats = {
-      trim: this.trim,
-      glass: this.glass,
-      pillar: this.pillar,
-      base: this.base,
-    };
-    this.batch = new Map();
-
-    this.pts = this.uniquePoints(building.polygon);
-    this.cx = this.pts.reduce((s, p) => s + p[0], 0) / this.pts.length;
-    this.cz = this.pts.reduce((s, p) => s + p[1], 0) / this.pts.length;
-
-    this.buildBody();
-    this.buildFacade();
-    this.buildParapet();
-    this.flush();
-    this.buildEntrance();
-    this.buildRoof();
-  }
-
-  addMesh(mesh) {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData = this.building;
-    this.group.add(mesh);
-    this.meshes.push(mesh);
-    return mesh;
-  }
-
-  box(w, h, d, material, x, y, z, rotY = 0) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rotY;
-    return this.addMesh(mesh);
-  }
-
-  item(kind, x, y, z, w, h, d, rotY) {
-    let items = this.batch.get(kind);
-    if (!items) {
-      items = [];
-      this.batch.set(kind, items);
-    }
-    items.push({ x, y, z, w, h, d, rotY });
-  }
-
-  flush() {
-    for (const [kind, items] of this.batch) {
-      if (!items.length) continue;
-      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.mats[kind], items.length);
-      const dummy = new THREE.Object3D();
-      items.forEach((it, index) => {
-        dummy.position.set(it.x, it.y, it.z);
-        dummy.rotation.set(0, it.rotY, 0);
-        dummy.scale.set(it.w, it.h, it.d);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(index, dummy.matrix);
-      });
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData = this.building;
-      this.group.add(mesh);
-      this.meshes.push(mesh);
-    }
-  }
-
-  uniquePoints(polygon) {
-    const pts = [];
-    for (const p of polygon) {
-      const last = pts[pts.length - 1];
-      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.01) {
-        pts.push([p[0], p[1]]);
+// 校方全景「明德楼」与北门航拍。九楼有会议室，按九层表现，层高和屋顶升高为估值。
+// 局部 -Z 为文远楼方向，正面的大理石门套和台阶共用前广场中线。
+export class Mingde extends Architecture {
+  constructor(b) {
+    const {origin,tangent:[dx,dz],length}=entranceLayout(b);
+    super(b,Math.atan2(-dz,dx),origin);
+    this.stone=this.material(0x725856,.48);
+    this.cornice=this.material(0xd9bb90);
+    this.slate=this.material(0x355467,.64);
+    this.lobby=this.material(0xbb9861,.42);
+    const h=b.height, w=length, d=19.8;
+    const center=w*.5, wing=w*.25;
+    this.box(this.base,0,0,d*.5,w,.58,d);
+    this.box(this.stone,0,.58,d*.5,w,4.1,d);
+    this.box(this.wall,0,4.68,d*.5,w,h-4.68,d);
+    this.box(this.trim,0,4.53,d*.5,w+.4,.18,d+.5);
+    this.box(this.cornice,0,4.76,d*.5,w+.55,.12,d+.64);
+    for(const side of [-1,1]) {
+      const z=side<0?0:d;
+      const strip=(m,x,y,out,width,height,depth)=>this.box(m,x,y,z+side*out,width,height,depth);
+      for(let j=0;j<29;j++) {
+        const x=(j-14)*w/29;
+        const outer=Math.abs(x)>center/2;
+        if(outer) {
+          strip(this.trim,x,4.9,.02,3.15,h-4.85,.19);
+          strip(this.cornice,x-1.52,4.9,.18,.29,h-4.9,.46);
+          strip(this.cornice,x+1.52,4.9,.18,.29,h-4.9,.46);
+        }
+        for(let f=0;f<b.floors;f++) {
+          if(side<0 && Math.abs(x)<10 && f<3)continue;
+          const sill=f===0?1.01:4.76+(f-1)*3.55+.96;
+          const top=f===0?3.22:1.98;
+          const ww=outer?1.74:2.15;
+          strip(this.darkGlass,x,sill,.16,ww,top,.16);
+          strip(this.glass,x,sill+.08,.255,ww-.14,top-.2,.055);
+          strip(this.cornice,x,sill,.29,.07,top,.08);
+          strip(this.frame,x,sill+top*.76,.31,ww,.075,.08);
+          strip(this.trim,x,sill-.1,.26,ww+.31,.13,.45);
+          if(f>0) {
+            strip(this.trim,x,sill+top,.25,ww+.34,.13,.42);
+            strip(this.cornice,x,sill-.77,.14,ww-.12,.6,.13);
+            for(let k=0;k<3;k++)strip(this.trim,x,sill-.68+k*.18,.23,ww-.12,.055,.1);
+          }
+        }
       }
+      for(const x of [-w*.25,w*.25])strip(this.wall,x,0,.1,.94,h+1.08,1.02);
     }
-    if (pts.length > 1) {
-      const a = pts[0];
-      const b = pts[pts.length - 1];
-      if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01) pts.pop();
-    }
-    return pts;
-  }
-
-  edges() {
-    const list = [];
-    for (let i = 0; i < this.pts.length; i++) {
-      const a = this.pts[i];
-      const b = this.pts[(i + 1) % this.pts.length];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      if (len < 0.3) continue;
-      const mx = (a[0] + b[0]) / 2;
-      const mz = (a[1] + b[1]) / 2;
-      // 外法线：由中心指向边外侧
-      let nx = -dz / len;
-      let nz = dx / len;
-      if (nx * (mx - this.cx) + nz * (mz - this.cz) < 0) {
-        nx = -nx;
-        nz = -nz;
+    for(const side of [-1,1]){
+      for(const z of [6,13.5])for(let f=0;f<8;f++){
+        this.box(this.glass,side*w/2,5.8+f*3.55,z,.17,1.95,1.68);
+        this.box(this.trim,side*w/2,5.65+f*3.55,z,.46,.14,1.94);
       }
-      list.push({ ax: a[0], az: a[1], dx, dz, len, mx, mz, nx, nz, rotY: Math.atan2(-dz, dx) });
+      this.hip(this.slate,side*(w-wing)/2,d/2,h+.22,wing+1.25,d+1.6,2.32,4.1);
     }
-    return list;
+    this.box(this.trim,0,h,d/2,center,.95,d);
+    this.hip(this.slate,0,d/2,h+1.1,center+1.45,d+2,3.12,5.4);
+    this.buildPortal();
+    this.finish();
   }
 
-  // 主体：按真实四边形轮廓拉伸，顶面屋面、侧面墙色
-  buildBody() {
-    const shape = new THREE.Shape();
-    this.pts.forEach(([x, z], index) => {
-      if (index === 0) shape.moveTo(x, -z);
-      else shape.lineTo(x, -z);
-    });
-    shape.closePath();
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: HEIGHT, bevelEnabled: false });
-    geometry.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geometry, [this.roof, this.wall]);
-    this.addMesh(mesh);
-  }
-
-  // 立面：每层白色楼板带 + 灰玻璃窗带 + 窗台/窗楣白线；竖向壁柱按约 6.6m 间隔
-  buildFacade() {
-    for (const e of this.edges()) {
-      for (let f = 0; f < FLOORS; f++) {
-        const y = f * FH;
-        // 玻璃窗带（贴墙外皮）
-        this.item('glass', e.mx + e.nx * 0.06, y + 2.05, e.mz + e.nz * 0.06, e.len - 1.2, 2.2, 0.12, e.rotY);
-        // 窗下白台
-        this.item('trim', e.mx + e.nx * 0.12, y + 0.95, e.mz + e.nz * 0.12, e.len, 0.28, 0.26, e.rotY);
-        // 楼板白带
-        this.item('trim', e.mx + e.nx * 0.1, y, e.mz + e.nz * 0.1, e.len + 0.1, 0.8, 0.55, e.rotY);
-      }
-      // 檐口白带
-      this.item('trim', e.mx + e.nx * 0.1, HEIGHT, e.mz + e.nz * 0.1, e.len + 0.1, 0.9, 0.6, e.rotY);
-      // 基座
-      this.item('base', e.mx + e.nx * 0.14, 0.35, e.mz + e.nz * 0.14, e.len, 0.7, 0.3, e.rotY);
-
-      // 竖向壁柱
-      for (let d = 1.0; d < e.len - 0.6; d += 6.6) {
-        const t = d / e.len;
-        const px = e.ax + e.dx * t + e.nx * 0.3;
-        const pz = e.az + e.dz * t + e.nz * 0.3;
-        this.item('pillar', px, HEIGHT / 2, pz, 1.0, HEIGHT, 0.6, e.rotY);
-      }
+  buildPortal() {
+    this.box(this.darkGlass,0,.94,-.16,17.6,8.4,.42);
+    this.box(this.lobby,0,1,-.4,10.4,5.25,.1);
+    for(let i=-5;i<=5;i++)this.box(this.frame,i*1.52,.94,-.46,.096,7.7,.08);
+    for(const y of [3.9,5.6,7.7])this.box(this.frame,0,y,-.48,16.4,.13,.13);
+    for(const sign of [-1,1]) {
+      this.box(this.stone,sign*8.1,.88,-1.42,3.1,7.32,3.45);
+      this.box(this.frame,sign*6.62,.94,-1.66,.18,6.61,2.91);
     }
-  }
-
-  // 女儿墙压顶
-  buildParapet() {
-    for (const e of this.edges()) {
-      this.item('trim', e.mx, HEIGHT + 0.42, e.mz, e.len + 0.1, 0.84, 0.42, e.rotY);
-    }
-  }
-
-  // 主入口：北侧长边中部（面向文远楼一侧），玻璃门厅 + 雨棚 + 上部两层通高玻璃幕墙
-  buildEntrance() {
-    const longEdges = this.edges().filter((e) => e.len > 30);
-    if (!longEdges.length) return;
-    const e = longEdges.reduce((a, b) => (b.mz < a.mz ? b : a));
-    const { mx, mz, nx, nz, rotY } = e;
-    const at = (u, off) => [mx + (e.dx / e.len) * u + nx * off, mz + (e.dz / e.len) * u + nz * off];
-
-    // 门厅深色玻璃
-    let p = at(0, 0.12);
-    this.box(12, 4.9, 0.3, this.darkGlass, p[0], 2.75, p[1], rotY);
-    // 门厅白色门框
-    p = at(0, 0.35);
-    this.box(13.2, 0.5, 0.6, this.trim, p[0], 5.35, p[1], rotY);
-    for (const u of [-6.1, 6.1]) {
-      p = at(u, 0.35);
-      this.box(0.5, 5.4, 0.6, this.trim, p[0], 2.7, p[1], rotY);
-    }
-
-    // 雨棚
-    p = at(0, 3.2);
-    this.box(15, 0.4, 4.6, this.wallLight, p[0], 5.85, p[1], rotY);
-    // 雨棚支柱
-    for (const u of [-6.4, 6.4]) {
-      p = at(u, 4.6);
-      this.box(0.45, 5.65, 0.45, this.trim, p[0], 2.83, p[1], rotY);
-    }
-
-    // 入口上部通高玻璃幕墙（两层半）
-    p = at(0, 0.16);
-    this.box(9.4, 9.5, 0.24, this.glass, p[0], 10.45, p[1], rotY);
-    for (let i = -2; i <= 2; i++) {
-      p = at(i * 2.35, 0.3);
-      this.box(0.14, 9.5, 0.3, this.trim, p[0], 10.45, p[1], rotY);
-    }
-    for (const y of [FH + 0.05, 2 * FH + 0.05]) {
-      p = at(0, 0.3);
-      this.box(9.4, 0.16, 0.3, this.trim, p[0], y, p[1], rotY);
-    }
-
-    // 台阶：四级降至广场
-    for (let k = 0; k < 4; k++) {
-      p = at(0, 2.2 + k * 1.1);
-      this.box(14 - k * 0.4, 0.22, 1.2, this.base, p[0], 0.9 - k * 0.22, p[1], rotY);
-    }
-  }
-
-  // 平屋面：楼梯间与空调机组（浅灰体块，均落在屋顶）
-  buildRoof() {
-    const longEdge = this.edges().reduce((a, b) => (b.len > a.len ? b : a));
-    const ux = longEdge.dx / longEdge.len;
-    const uz = longEdge.dz / longEdge.len;
-    const vx = -uz;
-    const vz = ux;
-    const rotY = Math.atan2(-uz, ux);
-    // 以楼栋中心为原点、沿长轴 / 短轴偏移，换算到世界坐标
-    const place = (u, v) => [this.cx + ux * u + vx * v, this.cz + uz * u + vz * v];
-
-    let p = place(-24, -2);
-    this.box(9, 3.0, 6.5, this.wallLight, p[0], HEIGHT + 1.5, p[1], rotY);
-    this.box(9.6, 0.35, 7.1, this.trim, p[0], HEIGHT + 3.15, p[1], rotY);
-    p = place(18, 2);
-    this.box(4.4, 1.3, 2.6, this.roof, p[0], HEIGHT + 0.65, p[1], rotY);
-    p = place(34, -3);
-    this.box(3.6, 1.1, 2.2, this.roof, p[0], HEIGHT + 0.55, p[1], rotY);
+    this.box(this.stone,0,7.5,-1.68,19.3,1.65,3.44);
+    this.box(this.frame,0,9.15,-1.68,20,.18,3.6);
+    this.box(this.stone,0,9.33,-1.72,20.65,.98,3.85);
+    this.sign('明德楼',0,9.8,-3.69,4.45,1.1,Math.PI);
+    this.box(this.base,0,0,-1.65,21,.95,3.3);
+    for(let i=0;i<5;i++)this.box(this.base,0,0,-3.58-i*.56,21.5+i*.48,.95-(i+1)*.146,.56);
   }
 }

@@ -161,7 +161,7 @@ export class Library {
     this.ring(rInner, rOuter + 0.15, 7.55, 7.8, this.light);
 
     // 主体（格栅幕墙段）
-    this.ring(rInner, rOuter, 7.8, 20.6, this.white);
+    this.ring(rInner, rOuter, 7.8, 20.6, this.glass);
 
     // 顶层通高玻璃带
     this.ring(rInner, rOuter - 0.5, 20.6, 23.6, this.darkGlass);

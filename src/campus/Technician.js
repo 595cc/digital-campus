@@ -10,11 +10,11 @@ const ROOF = 19.8;
 const PARAPET = 0.8;
 const LEVELS = [3.55, 6.8, 10.05, 13.3, 16.55]; // 一至五层楼面标高
 
-// 端部白色门厅塔：卫星影像上长条两端的白块，横向跨在端头、两侧各挑出约 4.5m。
-// cx/cz 为相对轮廓形心的偏移，rot 与端部短边平行；outZ 指向建筑外侧的局部 Z 方向。
+// 两片白色屋面跨在西、东两端的连接体上。取旋正 32° 的卫星图中屋面中心，
+// 相对数据中的楼栋锚点定位。凹形平面的顶点均值不能充当锚点。
 const TOWERS = {
-  D01: { cx: -10.41, cz: 32.49, w: 20.0, d: 11.5, rot: 2.144, outZ: -1 },
-  D02: { cx: 34.03, cz: 4.70, w: 20.0, d: 11.5, rot: 2.127, outZ: 1 },
+  D01: { cx: -21.75, cz: 11.46, w: 24.5, d: 12.3, rot: 2.13, outZ: -1 },
+  D02: { cx: 16.76, cz: -16.91, w: 24.5, d: 12.3, rot: 2.13, outZ: 1 },
 };
 
 export class Technician {
@@ -159,8 +159,8 @@ export class Technician {
     const { building, c } = ctx;
     const t = TOWERS[building.id];
     if (!t) return;
-    const x = c[0] + t.cx;
-    const z = c[1] + t.cz;
+    const x = t.cx;
+    const z = t.cz;
     const cos = Math.cos(t.rot);
     const sin = Math.sin(t.rot);
     const top = ROOF + 0.9;
@@ -233,10 +233,10 @@ export class Technician {
       this.box(0.18, 2.8, 0.26, this.trim, px, 1.7, pz, rot, building);
     }
     // 雨棚
-    const [cx, cz] = at(t0, 1.15);
-    this.box(9.6, 0.28, 3.4, this.trim, cx, 4.15, cz, rot, building);
+    const [cx, cz] = at(t0, .94);
+    this.box(9.6, 0.28, 2.12, this.trim, cx, 4.15, cz, rot, building);
     for (const s of [-1, 1]) {
-      const [px, pz] = at(t0 + (s * 3.8) / len, 2.6);
+      const [px, pz] = at(t0 + (s * 3.8) / len, 1.82);
       this.box(0.22, 4.0, 0.22, this.wallLight, px, 2.0, pz, rot, building);
     }
     // 台阶
@@ -245,9 +245,9 @@ export class Technician {
       this.box(9.8, h, 1.0, this.base, sx, h / 2, sz, rot, building);
     }
     // 楼名牌：立在雨棚顶面外沿，下缘落在雨棚上，不悬空
-    const [bx, bz] = at(t0, 2.45);
+    const [bx, bz] = at(t0, 1.8);
     this.box(5.4, 1.0, 0.16, this.trim, bx, 4.79, bz, rot, building);
-    const [sx, sz] = at(t0, 2.54);
+    const [sx, sz] = at(t0, 1.90);
     this.buildSign(sx, 4.79, sz, Math.atan2(nx, nz), building);
   }
 

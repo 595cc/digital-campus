@@ -1,13 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// 培训中心（U05）白模：依据卫星影像的九边形大平面、深色缓坡屋面与南侧两层柱廊重建。
-// 主体 5 层、九边形轮廓；屋面为浅灰四坡式屋顶；南侧长边做两层高柱廊 + 门厅雨棚 + 楼名牌。
-// 白模只用白/浅灰墙体 + 灰玻璃 + 浅灰屋面。
-const PLINTH = 0.3;
-const BAND = 0.14;
-const RISE = 4.4; // 屋脊（顶面）相对檐口高度
-const EAVE = 0.7;
+// 培训中心（天艺·睿酒店）。北门远照可见两层深色裙房、红砖窄窗、上部玻璃带及塔冠。
+// 屋顶尺寸及主体层数按透视照片估计。地面轮廓来自原卫星标注。
+const PLINTH = .3, BAND = .13;
 
 export class TrainingCenter {
   constructor(buildings) {
@@ -44,7 +40,9 @@ export class TrainingCenter {
 
     // 台基与主体
     this.extrude(scalePoly(poly, c, 1.02), PLINTH, this.base, 0);
-    this.extrude(poly, roofY - PLINTH, this.wall, PLINTH);
+    this.extrude(poly, floorH*2 - PLINTH, this.darkGlass, PLINTH);
+    this.extrude(poly, roofY - floorH*3, this.wall, floorH*2);
+    this.extrude(poly, floorH, this.glass, roofY-floorH);
 
     // 层间白色横带
     for (let f = 1; f < floors; f++) {
@@ -70,9 +68,9 @@ export class TrainingCenter {
     }
 
     this.buildWindows(edges, floors, floorH);
-    this.buildRoof(poly, c, roofY);
+    this.buildRoof(poly, edges, c, roofY);
     this.buildColonnade(edges);
-    this.buildRoofTop(c, roofY);
+
     this.flush();
   }
 
@@ -144,55 +142,26 @@ export class TrainingCenter {
     }
   }
 
-  // 浅灰四坡式屋顶：檐口沿轮廓外扩，顶面向内收，形成缓坡大屋顶
-  buildRoof(poly, c, roofY) {
-    const eave = scalePoly(poly, c, 1.015);
-    const top = scalePoly(poly, c, 0.56);
-    const topY = roofY + RISE;
-    const v = [];
-    const tri = (a, b, d) => v.push(...a, ...b, ...d);
-    const ccwEave = ensureCCW(eave);
-    const ccwTop = ensureCCW(top);
-    // 坡面
-    for (let i = 0; i < ccwEave.length; i++) {
-      const j = (i + 1) % ccwEave.length;
-      const a = [ccwEave[i][0], roofY, ccwEave[i][1]];
-      const b = [ccwEave[j][0], roofY, ccwEave[j][1]];
-      const tb = [ccwTop[j][0], topY, ccwTop[j][1]];
-      const ta = [ccwTop[i][0], topY, ccwTop[i][1]];
-      tri(a, b, tb);
-      tri(a, tb, ta);
+  buildRoof(poly,edges,c,h) {
+    this.extrude(poly,.28,this.roof,h);
+    for(const e of edges) {
+      const [x,z]=e.at(.5);
+      this.box(e.len+.15,.42,.42,this.trim,x,h+.21,z,e.rot);
+      const n=Math.round(e.len/3.2);
+      for(let i=0;i<=n;i++){
+        const [u,v]=e.at(i/n,.24);
+        this.box(.45,h-6.2,.54,this.wall,u,7.2+(h-6.2)/2,v,e.rot);
+      }
     }
-    // 顶面
-    const tc = centroid(top);
-    for (let i = 0; i < ccwTop.length; i++) {
-      const j = (i + 1) % ccwTop.length;
-      tri([tc[0], topY, tc[1]],
-        [ccwTop[j][0], topY, ccwTop[j][1]],
-        [ccwTop[i][0], topY, ccwTop[i][1]]);
-    }
-    this.push(simpleGeometry(v), this.roof);
-
-    // 白色檐口封边（沿檐口外缘）
-    for (const [a, b] of edgePairs(ccwEave)) {
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      if (len < 0.5) continue;
-      this.box(len + 0.2, 0.34, 0.2, this.trim,
-        (a[0] + b[0]) / 2, roofY - 0.06, (a[1] + b[1]) / 2, Math.atan2(-dz, dx));
-    }
-    // 檐底封板：封住挑檐与墙体之间的缝隙
-    for (const [a, b] of edgePairs(ccwEave)) {
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      if (len < 4) continue;
-      const nx = dz / len;
-      const nz = -dx / len;
-      this.box(len, 0.07, EAVE + 0.1, this.trim,
-        (a[0] + b[0]) / 2 + nx * (EAVE / 2 - 0.02), roofY - 0.06,
-        (a[1] + b[1]) / 2 + nz * (EAVE / 2 - 0.02), Math.atan2(-dz, dx));
+    const x=c[0],z=c[1];
+    this.box(16,3.8,12,this.darkGlass,x,h+2.18,z);
+    this.box(17,.4,13,this.trim,x,h+4.28,z);
+    this.box(10,3,8,this.glass,x,h+5.98,z);
+    this.box(11,.36,9,this.roof,x,h+7.66,z);
+    this.box(4,2,3.4,this.darkGlass,x,h+8.84,z);
+    this.box(.12,3.2,.12,this.darkGlass,x,h+11.44,z);
+    for(const sign of [-1,1])for(let i=0;i<4;i++){
+      this.box(3.1,1.05,3.2,this.base,x+sign*(11+i*3.8),h+.805,z+2);
     }
   }
 
@@ -234,16 +203,6 @@ export class TrainingCenter {
     this.buildSign(this.building.name || '', sx, 11.66, sz, Math.atan2(south.nx, south.nz));
   }
 
-  // 屋顶楼梯间与设备
-  buildRoofTop(c, roofY) {
-    const topY = roofY + RISE;
-    this.box(8.0, 3.2, 6.0, this.wallLight, c[0], topY + 1.6, c[1] - 4.0);
-    this.box(8.4, 0.22, 6.4, this.trim, c[0], topY + 3.31, c[1] - 4.0);
-    this.box(1.2, 2.2, 0.12, this.darkGlass, c[0], topY + 1.1, c[1] - 1.06);
-    this.box(2.4, 1.0, 2.0, this.trim, c[0] + 9, topY + 1.6, c[1] + 2.0);
-    this.box(2.0, 0.9, 1.8, this.trim, c[0] - 7, topY + 1.5, c[1] + 3.0);
-  }
-
   buildSign(text, x, y, z, rotY) {
     if (!text) return;
     const canvas = document.createElement('canvas');
@@ -265,22 +224,6 @@ export class TrainingCenter {
     mesh.rotation.y = rotY;
     this.add(mesh);
   }
-}
-
-function simpleGeometry(positions) {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  const uvs = [];
-  for (let i = 0; i < positions.length / 3; i++) uvs.push(0, 0);
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function edgePairs(pts) {
-  const out = [];
-  for (let i = 0; i < pts.length; i++) out.push([pts[i], pts[(i + 1) % pts.length]]);
-  return out;
 }
 
 function centroid(pts) {

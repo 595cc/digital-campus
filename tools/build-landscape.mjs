@@ -1,32 +1,50 @@
-﻿// 生成 _ref/landscape-v2.json：水面/田径场/道路/树木
-// 数据来源：tools/analyze.html 导出的 _ref/refs/trees.json（卫星植被采样）
+// 生成 _ref/landscape-v2.json：水面/田径场/道路/树木
+// 树木底表：_ref/refs/trees-v2.json（既有逐点校对的 2532 棵场景布局）
 // 运行：node tools/build-landscape.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stadiumPolygon, entranceLayout, forecourtLayout } from '../src/campus/SiteLayout.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => JSON.parse(fs.readFileSync(`${root}/${p}`, 'utf8'));
 const v2 = read('_ref/campus-v2.json');
 const bv = read('_ref/buildings-v2.json');
-const trees = read('_ref/refs/trees.json');
+const previousLandscape = read('_ref/landscape-v2.json');
+const trees = read('_ref/refs/trees-v2.json');
 const mark = read('_ref/campus-mark.json');
 
 const DEG = Math.PI / 180;
 
-// 水面：卫星色块检测 + 局部量测
+// 水面岸线：按校园卫星底图描边，场景坐标原点和比例见 tools/mark/osm_px.json。
 const water = [
-  { x: 38, z: -385, width: 72, depth: 80, rotation: 0 }, // 图书馆西侧圆湖
-  { x: 171, z: 31, width: 93, depth: 84, rotation: 0 }, // 田径场南侧水塘
+  {
+    id: 'library-pond',
+    polygon: [
+      [21, -416], [35, -422], [47, -423], [57, -420], [64, -415], [68, -407],
+      [70, -399], [74, -392], [75, -380], [76, -365], [74, -353], [70, -347],
+      [58, -347], [46, -348], [33, -350], [21, -354], [13, -361], [8, -371],
+      [6, -381], [6, -390], [9, -401], [14, -411],
+    ],
+  },
+  {
+    id: 'stadium-pond',
+    polygon: [
+      [127, 21], [135, 16], [143, 12], [160, 12], [173, 7], [184, 1],
+      [192, -6], [198, -6], [201, 1], [207, 5], [212, 9], [215, 18],
+      [215, 29], [212, 41], [207, 53], [199, 62], [187, 69], [175, 74],
+      [160, 75], [146, 74], [139, 69], [131, 61], [125, 51], [121, 40],
+      [120, 31], [123, 25],
+    ],
+  },
 ];
-
 // 田径场：卫星红色跑道检测结果
 // 旧田径场（26,44）位于校园边界外，不渲染，仅用于剔除树木
 const trackOutOfBounds = { id: 'T2', x: 26, z: 44, width: 129, depth: 179, rotation: 0 };
 const tracks = [{ id: 'T1', x: 129, z: -93, width: 134, depth: 167, rotation: 0 }];
 const trackMask = [...tracks, trackOutOfBounds];
 
-// 手工移动的田径场位置（需在树木筛选前生效，避免树长到跑道上）
+// 应用标注工具中校正后的田径场位置和旋转角度
 const xyTrack = (mark.landscape_xy || {}).track;
 if (xyTrack) {
   tracks[0].x = xyTrack[0];
@@ -81,7 +99,7 @@ for (let q = qMin + 30; q < qMax; q += 78) {
   addRoad(lineAtQ(q), 5);
 }
 
-// 树木：剔除建筑、水面、田径场、道路附近
+// 校正后的场景树点位只从新描绘的湖岸范围内退让。
 function pointInPoly(x, z, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -98,16 +116,18 @@ function inEllipse(x, z, e, pad = 0) {
   const dz = z - e.z;
   return (dx * dx) / (a * a) + (dz * dz) / (b * b) <= 1;
 }
-// 田径场可能被旋转过：先把树木坐标反向旋转回场地局部坐标再判断
-function inTrackMask(x, z, e, pad = 0) {
-  const rot = ((e.rotation || 0) * Math.PI) / 180;
-  if (!rot) return inEllipse(x, z, e, pad);
-  const dx = x - e.x;
-  const dz = z - e.z;
-  const cos = Math.cos(-rot);
-  const sin = Math.sin(-rot);
-  return inEllipse(e.x + dx * cos - dz * sin, e.z + dx * sin + dz * cos, e, pad);
+function inWater(x, z, pond, pad = 0) {
+  if (!pond.polygon) return inEllipse(x, z, pond, pad);
+  if (pointInPoly(x, z, pond.polygon)) return true;
+  if (pad <= 0) return false;
+  for (let i = 0; i < pond.polygon.length; i++) {
+    const a = pond.polygon[i];
+    const b = pond.polygon[(i + 1) % pond.polygon.length];
+    if (distToSegment(x, z, a[0], a[1], b[0], b[1]) <= pad) return true;
+  }
+  return false;
 }
+
 function distToSegment(px, pz, ax, az, bx, bz) {
   const dx = bx - ax;
   const dz = bz - az;
@@ -123,9 +143,23 @@ if ((mark.roads_m || []).length) {
   for (const r of mark.roads_m) {
     roads.push({
       width: r.width || 7,
-      points: r.pts.map(([x, z]) => [Math.round(x), Math.round(z)]),
+      points: r.pts.map(([x, z]) => [Math.round(x * 100) / 100, Math.round(z * 100) / 100]),
     });
   }
+}
+
+// 叠合实际建筑投影后，对临路转角做米级退让。保留原始手工标注，不重复平移。
+const adjustments=read('_ref/survey-amendments.json').roadPoints;
+for(const [i,j,from,to] of adjustments) {
+  const p=roads[i]?.points[j];
+  if(p && p[0]===from[0] && p[1]===from[1]) roads[i].points[j]=to;
+}
+
+// The long straight line originally clipped one of the two facing canopies.
+const courtRoad=roads[12]?.points;
+if(courtRoad?.length===2 && courtRoad[1][0]===322.62) {
+  roads[12].width=6.4; // 夹在技师学院两侧雨棚间，按有效净宽估计。
+  courtRoad.splice(1,0,[274.5,427.8],[296.14,457.85],[310.4,479.75]);
 }
 
 // 球场：来自标注工具中 kind=tennis / basketball 的标记
@@ -161,19 +195,40 @@ const courts = courtMarks.map((b) => {
 
   const [longSide, shortSide] = b.kind === 'tennis' ? [23.77, 10.97] : [28, 15];
   const cells = [];
-  for (const di of [-1, 1]) {
-    for (const dj of [-1, 1]) {
-      const cellU = cu + di * halfU * 0.5;
-      const cellV = cv + dj * halfV * 0.5;
-      const courtW = halfU >= halfV ? longSide : shortSide;
-      const courtD = halfU >= halfV ? shortSide : longSide;
-      cells.push({
-        x: Math.round((cellU * ux + cellV * vx) * 10) / 10,
-        z: Math.round((cellU * uz + cellV * vz) * 10) / 10,
-        w: courtW,
-        d: courtD,
-        rot: Math.round(best.ang * 1000) / 1000,
-      });
+  if (b.id === 'BK21') {
+    // 西北侧球场卫星图清楚可见 4 列 × 2 行，共 8 片；长边沿南北方向。
+    const courtW = 15;
+    const courtD = 28;
+    const pitchU = courtW + 2.5;
+    const pitchV = courtD + 4.5;
+    for (let row = 0; row < 2; row++) {
+      for (let column = 0; column < 4; column++) {
+        const cellU = cu + (column - 1.5) * pitchU;
+        const cellV = cv + (row - 0.5) * pitchV;
+        cells.push({
+          x: Math.round((cellU * ux + cellV * vx) * 10) / 10,
+          z: Math.round((cellU * uz + cellV * vz) * 10) / 10,
+          w: courtW,
+          d: courtD,
+          rot: Math.round(best.ang * 1000) / 1000,
+        });
+      }
+    }
+  } else {
+    for (const di of [-1, 1]) {
+      for (const dj of [-1, 1]) {
+        const cellU = cu + di * halfU * 0.5;
+        const cellV = cv + dj * halfV * 0.5;
+        const courtW = halfU >= halfV ? longSide : shortSide;
+        const courtD = halfU >= halfV ? shortSide : longSide;
+        cells.push({
+          x: Math.round((cellU * ux + cellV * vx) * 10) / 10,
+          z: Math.round((cellU * uz + cellV * vz) * 10) / 10,
+          w: courtW,
+          d: courtD,
+          rot: Math.round(best.ang * 1000) / 1000,
+        });
+      }
     }
   }
 
@@ -184,25 +239,6 @@ const courts = courtMarks.map((b) => {
     cells,
   };
 });
-
-const kept = [];
-for (const [x, z, r] of trees) {
-  if (bv.buildings.some((b) => pointInPoly(x, z, b.polygon))) continue;
-  if (water.some((e) => inEllipse(x, z, e, 5))) continue;
-  if (trackMask.some((e) => inTrackMask(x, z, e, 5))) continue;
-  if (courts.some((c) => pointInPoly(x, z, c.polygon))) continue;
-  let nearRoad = false;
-  for (const road of roads) {
-    for (let i = 0; i < road.points.length - 1 && !nearRoad; i++) {
-      const [ax, az] = road.points[i];
-      const [bx, bz] = road.points[i + 1];
-      if (distToSegment(x, z, ax, az, bx, bz) < road.width / 2 + 3) nearRoad = true;
-    }
-    if (nearRoad) break;
-  }
-  if (!nearRoad) kept.push([x, z, r]);
-}
-
 
 // 按标准 400m 跑道比例修正尺寸（东西 92m、南北 170m）
 for (const track of tracks) {
@@ -220,11 +256,191 @@ if (xy.grandstand) {
   grandstand.z = xy.grandstand[1];
   grandstand.rotation = xy.grandstand[2] || 0;
 }
+// 跑道外侧硬质缓冲层是跑道轮廓 + 4m。湖岸再退 2m，避免水面/岸线压住跑道外缘。
+
+function cross2(a, b) {
+  return a[0] * b[1] - a[1] * b[0];
+}
+
+function segmentIntersection(a, b, c, d) {
+  const r = [b[0] - a[0], b[1] - a[1]];
+  const s = [d[0] - c[0], d[1] - c[1]];
+  const denominator = cross2(r, s);
+  if (Math.abs(denominator) < 1e-9) return null;
+  const delta = [c[0] - a[0], c[1] - a[1]];
+  const t = cross2(delta, s) / denominator;
+  const u = cross2(delta, r) / denominator;
+  if (t < -1e-8 || t > 1 + 1e-8 || u < -1e-8 || u > 1 + 1e-8) return null;
+  return {
+    t: Math.max(0, Math.min(1, t)),
+    u: Math.max(0, Math.min(1, u)),
+    point: [a[0] + r[0] * t, a[1] + r[1] * t],
+  };
+}
+
+function pathAlongRing(ring, start, end, reverse = false) {
+  if (reverse) return pathAlongRing(ring, end, start).reverse();
+  let from = start.edge + start.t;
+  let to = end.edge + end.t;
+  if (to <= from + 1e-9) to += ring.length;
+  const path = [start.point];
+  for (let i = Math.floor(from) + 1; i < to - 1e-8; i++) path.push(ring[i % ring.length]);
+  path.push(end.point);
+  return path;
+}
+
+function insideRatio(path, polygon) {
+  let inside = 0;
+  let samples = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i];
+    const b = path[i + 1];
+    for (const t of [0.2, 0.4, 0.6, 0.8]) {
+      samples++;
+      if (pointInPoly(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, polygon)) inside++;
+    }
+  }
+  return samples ? inside / samples : 0;
+}
+
+function trimWaterAtTrack(shoreline, trackPolygon) {
+  const events = [];
+  for (let i = 0; i < shoreline.length; i++) {
+    const a = shoreline[i];
+    const b = shoreline[(i + 1) % shoreline.length];
+    for (let j = 0; j < trackPolygon.length; j++) {
+      const c = trackPolygon[j];
+      const d = trackPolygon[(j + 1) % trackPolygon.length];
+      const hit = segmentIntersection(a, b, c, d);
+      if (!hit) continue;
+      if (events.some((event) => Math.hypot(event.point[0] - hit.point[0], event.point[1] - hit.point[1]) < 1e-5)) continue;
+      events.push({ edge: i, t: hit.t, trackEdge: j, trackT: hit.u, point: hit.point });
+    }
+  }
+  events.sort((a, b) => a.edge + a.t - b.edge - b.t);
+  if (!events.length) return shoreline;
+  if (events.length % 2 !== 0) throw new Error('Water/track boundary has an odd number of intersections');
+
+  const output = [events[0].point];
+  for (let i = 0; i < events.length; i++) {
+    const start = events[i];
+    const end = events[(i + 1) % events.length];
+    const shorePath = pathAlongRing(shoreline, start, end);
+    if (insideRatio(shorePath, trackPolygon) <= 0.5) {
+      output.push(...shorePath.slice(1));
+      continue;
+    }
+
+    const trackStart = { edge: start.trackEdge, t: start.trackT, point: start.point };
+    const trackEnd = { edge: end.trackEdge, t: end.trackT, point: end.point };
+    const forward = pathAlongRing(trackPolygon, trackStart, trackEnd);
+    const backward = pathAlongRing(trackPolygon, trackStart, trackEnd, true);
+    const replacement = insideRatio(forward, shoreline) >= insideRatio(backward, shoreline) ? forward : backward;
+    output.push(...replacement.slice(1));
+  }
+  if (Math.hypot(output[0][0] - output.at(-1)[0], output[0][1] - output.at(-1)[1]) < 1e-5) output.pop();
+  return output.map(([x, z]) => [Math.round(x * 100) / 100, Math.round(z * 100) / 100]);
+}
+
+const stadiumPond = water.find((pond) => pond.id === 'stadium-pond');
+if (stadiumPond?.polygon && tracks.length) {
+  // 跑道 apron 为 width/depth + 8m；+6m 的裁剪轮廓留出 2m 可见岸带。
+  stadiumPond.polygon = trimWaterAtTrack(stadiumPond.polygon, stadiumPolygon(tracks[0], 6));
+}
+// 绿化精修：树木必须位于校园边界内，并避让水岸、道路、建筑、运动场地和看台。
+// trees-v2 是既有逐点校对底表；这里仅做“硬冲突”清理，不重新随机生成树，保证布局可复现。
+function distanceToPolygon(x, z, polygon) {
+  if (pointInPoly(x, z, polygon)) return 0;
+  let min = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    min = Math.min(min, distToSegment(x, z, a[0], a[1], b[0], b[1]));
+  }
+  return min;
+}
+
+function distanceToRoad(x, z, road) {
+  let min = Infinity;
+  for (let i = 0; i < road.points.length - 1; i++) {
+    const a = road.points[i];
+    const b = road.points[i + 1];
+    min = Math.min(min, distToSegment(x, z, a[0], a[1], b[0], b[1]));
+  }
+  return min - road.width / 2;
+}
+
+function inTrackClearance(x, z, track, pad = 2.5) {
+  // 与 Landscape.stadiumShape 同一思路：长轴沿 z，两端半圆。
+  // 先转到跑道局部坐标，再计算到体育场形区域的距离。
+  const angle = -(track.rotation || 0) * DEG;
+  const dx = x - track.x;
+  const dz = z - track.z;
+  const lx = dx * Math.cos(angle) - dz * Math.sin(angle);
+  const lz = dx * Math.sin(angle) + dz * Math.cos(angle);
+  const radius = track.width / 2 + pad;
+  const straight = Math.max(track.depth / 2 - track.width / 2, 0);
+  const qz = Math.max(-straight, Math.min(straight, lz));
+  return Math.hypot(lx, lz - qz) <= radius;
+}
+
+const buildingParts = bv.buildings.flatMap((b) => {
+  if (b.parts?.length) return b.parts.filter((part) => part[0]?.length >= 3);
+  return b.polygon ? [[b.polygon]] : [];
+});
+
+function distanceToBuilding(x, z, rings) {
+  const [outer, ...holes] = rings;
+  if (!outer) return Infinity;
+  if (pointInPoly(x, z, outer) && !holes.some((hole) => pointInPoly(x, z, hole))) return 0;
+  let min = Infinity;
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      min = Math.min(min, distToSegment(x, z, a[0], a[1], b[0], b[1]));
+    }
+  }
+  return min;
+}
+const courtPolygons = courts.map((court) => court.polygon);
+const standPolygon = grandstand
+  ? (() => {
+      const a = (grandstand.rotation || 0) * DEG;
+      const c = Math.cos(a), s = Math.sin(a);
+      const hw = grandstand.length / 2 + 2.5;
+      const hd = grandstand.depth / 2 + 2.5;
+      return [[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]].map(([px,pz]) => [
+        grandstand.x + px * c - pz * s,
+        grandstand.z + px * s + pz * c,
+      ]);
+    })()
+  : null;
+
+const boundary = bv.meta.boundary_m;
+const forecourts = bv.buildings.map(entranceLayout).filter(Boolean).map(entry => forecourtLayout(entry, roads));
+const pavingPolygons = forecourts.flatMap(court => court.polygons);
+const kept = trees.filter(([x, z]) => {
+  if (!pointInPoly(x, z, boundary)) return false;
+  if (pavingPolygons.some(poly => distanceToPolygon(x, z, poly) < 1.8)) return false;
+  // 水岸留出 5m，避免树干/大树冠压进水面。
+  if (water.some((pond) => inWater(x, z, pond, 5))) return false;
+  // 行车/步行道路：树干中心至少退到道路边缘外 1.8m；允许行道树保持贴路但不站在路面上。
+  if (roads.some((road) => distanceToRoad(x, z, road) < 1.8)) return false;
+  // 建筑外墙退让 2.8m，清掉穿墙、贴墙过近的树。
+  if (buildingParts.some((part) => distanceToBuilding(x, z, part) < 2.8)) return false;
+  // 球场与跑道属于硬质活动面，边缘留出维护带。
+  if (courtPolygons.some((poly) => distanceToPolygon(x, z, poly) < 2.2)) return false;
+  if (tracks.some((track) => inTrackClearance(x, z, track, 2.5))) return false;
+  if (standPolygon && distanceToPolygon(x, z, standPolygon) < 0.1) return false;
+  return true;
+});
+
 
 const out = {
   meta: {
     source: '卫星影像色彩分析 + 影像量测 + 人工标记',
-    note: '树木来自植被色块采样；水面/田径场来自色块检测；道路为近似网络；球场来自人工标记',
+    note: '湖岸和球场轮廓按校园卫星底图量绘；树木沿用既有逐点校对数据，并避让水岸、道路、建筑与运动场地；跑道和道路来自校园标注数据',
   },
   water,
   tracks,
@@ -234,5 +450,69 @@ const out = {
   trees: kept,
 };
 
-fs.writeFileSync(`${root}/_ref/landscape-v2.json`, JSON.stringify(out, null, 1));
+function topLevelArrayRange(text, key) {
+  const keyAt = text.indexOf(JSON.stringify(key));
+  if (keyAt < 0) throw new Error('Missing array property: ' + key);
+  const start = text.indexOf('[', keyAt);
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') { quoted = true; continue; }
+    if (char === '[') depth++;
+    else if (char === ']' && --depth === 0) return { start, end: i + 1 };
+  }
+  throw new Error('Unclosed array property: ' + key);
+}
+
+function rawArrayEntries(text, key) {
+  const { start, end } = topLevelArrayRange(text, key);
+  const entries = [];
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  let itemStart = -1;
+  for (let i = start; i < end; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') { quoted = true; continue; }
+    if (char === '[') {
+      if (depth === 1) itemStart = i;
+      depth++;
+    } else if (char === ']') {
+      depth--;
+      if (depth === 1 && itemStart >= 0) {
+        const raw = text.slice(itemStart, i + 1);
+        entries.push({ raw, value: JSON.parse(raw) });
+        itemStart = -1;
+      }
+    }
+  }
+  return entries;
+}
+
+function preserveTreeFormatting(jsonText, treePoints, outputPath) {
+  const previousText = fs.readFileSync(outputPath, 'utf8');
+  const rawRows = new Map(rawArrayEntries(previousText, 'trees').map(({ raw, value }) => [value.join(','), raw]));
+  const rows = treePoints.map((point) => rawRows.get(point.join(',')) || '[' + '\n   ' + point.join(',\n   ') + '\n  ]');
+  const treeArray = '[\n' + rows.map((row) => '  ' + row).join(',\n') + '\n ]';
+  const range = topLevelArrayRange(jsonText, 'trees');
+  return jsonText.slice(0, range.start) + treeArray + jsonText.slice(range.end);
+}
+
+const outputPath = path.resolve(root, '_ref/landscape-v2.json');
+const serialized = JSON.stringify(out, null, 1);
+fs.writeFileSync(outputPath, preserveTreeFormatting(serialized, kept, outputPath));
 console.log('roads', roads.length, 'trees', kept.length, 'water', water.length, 'tracks', tracks.length);

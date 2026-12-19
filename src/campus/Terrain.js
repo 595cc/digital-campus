@@ -1,4 +1,7 @@
+import { gradedRelief } from './Relief.js';
 import * as THREE from 'three';
+import { campusGradeAt } from './SiteGrade.js';
+import { lakeGroundHeight, setLakeDatum, refineLakeGeometry } from './LakeSite.js';
 import {
   TERRAIN_B64,
   TERRAIN_CAMPUS_PLANE,
@@ -20,12 +23,12 @@ import {
 // 数据：terrainData.js（AWS Terrarium 瓦片，Copernicus/SRTM 30m DSM），
 //       配准见 _ref/georef.json（原点 WGS-84 29.654973, 115.994300，正北朝上）。
 //
-// 现状：地形默认打开 —— 校外按 DEM 起地形，校内保持平整。
-//       ?terrain=0 关闭（与改动前逐像素一致），?terrain=campus 连校内坡面一起打开
+// 默认：校外 DEM；校内保留用户确认的明湖南高北低局部坡面。
+//       ?terrain=0 关闭 DEM 和绿山，保留场地高差；默认叠加两处绿山，?terrain=flat 关闭绿山
 //       （平面坡面 + 校园地图标注的两处绿山）。
 //
 // 用法：
-//   initTerrain({ boundary })        传入校园边界多边形（[[x,z],...]）
+//   initTerrain({ boundary, lake })  传入校园边界、局部场地高差与湖盆
 //   heightAt(x, z)                   取地形高度
 //   drapeGeometry(geometry, object)  把贴地几何体的顶点按地形抬高
 //   buildTerrain({ color })          生成地形网格（替代原来的大平面地面）
@@ -34,8 +37,10 @@ let heights = null;
 let boundary = null;
 let enabled = true;
 let flattenCampus = true;
+let lakeLayout = null;
+export const getLakeLayout = () => lakeLayout;
 
-// 校外过渡带：校内地形为 0，向外用 smoothstep 过渡到 DEM 真实高度
+// 校外过渡带：从校内场地高程平滑过渡到 DEM。
 const BAND = 260;
 
 // 地形网格在 DEM 范围外再向外拉伸一圈（边缘高度沿用），把边界推到雾里
@@ -74,9 +79,20 @@ function demAt(x, z) {
 //   绿山：校园地图标注的两处，抬升量取 30m DSM 推算的真实地面（DTM）与平面之差，
 //         只在林地与平台（水体/田径场/球场）范围内生效，网格与地形网格同节点
 let hillHeights = null;
-function hillAt(x, z) {
+function rawHill(x, z) {
   if (!hillHeights) hillHeights = decodeHeights(CAMPUS_HILL_B64);
   return bilinear(hillHeights, CAMPUS_HILL_NX, CAMPUS_HILL_NZ, CAMPUS_HILL_X0, CAMPUS_HILL_Z0, CAMPUS_HILL_STEP, x, z);
+}
+
+let relief;
+function hillAt(x,z) {
+  relief??=gradedRelief(rawHill);
+  return relief(x,z);
+}
+
+export function reliefBounds(from,to){
+  relief??=gradedRelief(rawHill);
+  return relief.bounds(from,to);
 }
 
 function campusAt(x, z) {
@@ -84,7 +100,7 @@ function campusAt(x, z) {
   return c + ax * x + az * z + hillAt(x, z);
 }
 
-// 两处绿山相对平面坡面的抬升（米）。默认模式（校内平整）恒为 0。
+// 两处绿山相对平面坡面的抬升（米）。?terrain=flat 时恒为 0。
 export function campusRelief(x, z) {
   return isCampusSlope() ? hillAt(x, z) : 0;
 }
@@ -110,17 +126,20 @@ function signedDistance(x, z) {
   return inside ? -minD : minD;
 }
 
-export function initTerrain({ boundary: poly } = {}) {
+export function initTerrain({ boundary: poly, lake = null } = {}) {
   boundary = poly || null;
-  // 调试开关：?terrain=0 关闭地形，?terrain=campus 连校内坡面一起打开
+  // ?terrain=0 仅保留场地高差，?terrain=flat 保留校外 DEM，默认开启两处绿山
   const mode = new URLSearchParams(window.location.search).get('terrain');
-  if (mode === '0') enabled = false;
-  if (mode === 'campus') flattenCampus = false;
+  enabled = mode !== '0';
+  flattenCampus = mode === 'flat' || mode === '0';
+  lakeLayout = lake;
+  setLakeDatum(lakeLayout, baseHeightAt);
 }
 
 export function setTerrainEnabled(value, { flatten = flattenCampus } = {}) {
   enabled = !!value;
   flattenCampus = !!flatten;
+  setLakeDatum(lakeLayout, baseHeightAt);
 }
 
 export function isTerrainEnabled() {
@@ -132,18 +151,25 @@ export function isCampusSlope() {
   return enabled && !flattenCampus;
 }
 
-// 场景坐标 -> 地形高度（米）。未启用时恒为 0。
-//   默认（校内压平）：校内 0，校外 260m 过渡到 DEM。
-//   校内坡面（?terrain=campus）：校内用平面坡面 + 两处绿山，边界外过渡到 DEM。
-export function heightAt(x, z) {
-  if (!enabled) return 0;
-  const dem = demAt(x, z);
+// 场景坐标 -> 湖盆以外的地面高程。各调试模式均保留南北场地高差。
+// 默认显示校外 DEM 和校内绿山。
+export function baseHeightAt(x, z) {
+  const grade = campusGradeAt(x, z);
   const d = boundary ? signedDistance(x, z) : Infinity;
-  const inside = flattenCampus ? 0 : campusAt(x, z);
-  if (d <= 0) return inside;
-  const t = Math.min(1, d / BAND);
+  // 关闭 DEM 仍须沿校界平滑过渡，临界道路不能从 3.12m 突然跌到 0m。
+  const inside = grade + (enabled && !flattenCampus ? campusAt(x, z) : 0);
+  // 校界与外围道路间保留连续路肩，越过路肩后再混合到校外 DEM。
+  const verge = 24;
+  if (d <= verge) return inside;
+  const t = Math.min(1, (d-verge) / (BAND-verge));
   const s = t * t * (3 - 2 * t);
-  return inside + (dem - inside) * s;
+  const outside = enabled ? demAt(x, z) : 0;
+  return inside + (outside - inside) * s;
+}
+
+// 明湖是局部场地结构，在关闭外部 DEM 时也保留湖盆。
+export function heightAt(x, z) {
+  return lakeGroundHeight(lakeLayout, x, z, baseHeightAt(x, z));
 }
 
 // 轮廓点 [[x,z],...] 上的地形高差范围：max 作建筑地坪，min 用于勒脚下沿。
@@ -217,7 +243,7 @@ function pointInRing(x, z, ring) {
 // 把贴地几何体的顶点按地形抬高（在世界空间位移，再换算回局部坐标，任意朝向都适用）。
 // base：已经整体抬过的基准高度（门体这类「结构整体水平、地面单独贴合」的情况用）。
 export function drapeGeometry(geometry, object, base = 0) {
-  if (!enabled) return geometry;
+  if (!enabled && !lakeLayout) return geometry;
   const position = geometry.attributes.position;
   if (object) object.updateWorldMatrix(true, false);
   const matrix = object ? object.matrixWorld : null;
@@ -263,7 +289,7 @@ export function buildTerrain({ color = 0xffffff, hill = 0x8d9b88 } = {}) {
       const x = coord(i);
       const k = ((j + 1) * m + (i + 1)) * 3;
       const inside = boundary ? signedDistance(x, z) < 0 : false;
-      const h = heightAt(x, z);
+      const h = heightAt(x, z) - campusRelief(x,z);
       positions[k] = x;
       positions[k + 1] = h - (inside ? 0.6 : 0);
       positions[k + 2] = z;
@@ -296,10 +322,18 @@ export function buildTerrain({ color = 0xffffff, hill = 0x8d9b88 } = {}) {
     }
   }
 
-  const geometry = new THREE.BufferGeometry();
+  let geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry = refineLakeGeometry(geometry, lakeLayout, 2.5);
+  if (lakeLayout) {
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      p.setY(i, heightAt(x, z) - campusRelief(x,z) - (boundary && signedDistance(x,z) < 0 ? 0.6 : 0));
+    }
+  }
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geometry,

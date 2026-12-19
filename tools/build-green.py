@@ -319,7 +319,7 @@ for gx in xs:
 
 
 old = land['trees']
-kept = [t for t in old if not (in_campus(t[0], t[1]) and not on_hill(t[0], t[1]))]
+kept = [t for t in old if in_campus(t[0], t[1])]
 removed = len(old) - len(kept)
 land['trees'] = kept + new_trees
 json.dump(land, open(ROOT + r'\_ref\landscape-v2.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
@@ -359,4 +359,4 @@ verts = sum(len(p['outer']) + sum(len(hh) for hh in p['holes']) for p in lawns)
 print('纹理阈值 %.4f' % TEX)
 print('绿地多边形 %d 块，总面积 %.0f m²，顶点 %d，洞 %d' % (len(lawns), total, verts, sum(len(p['holes']) for p in lawns)))
 print('其中平地绿地 %d 块 %.0f m²（坡面模式用）' % (len(lawns_flat), sum(p['area'] for p in lawns_flat)))
-print('树：保留 %d（原 %d，删校内非山 %d）+ 新增校内树冠 %d = %d' % (len(kept), len(old), removed, len(new_trees), len(land['trees'])))
+print('树：保留校内 %d（原 %d，删校外 %d）+ 新增校内树冠 %d = %d' % (len(kept), len(old), removed, len(new_trees), len(land['trees'])))

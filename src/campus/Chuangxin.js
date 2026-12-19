@@ -68,22 +68,31 @@ export class Chuangxin {
     this.extrude(scalePoly(poly, c, 1.02), PLINTH, this.base, 0);
     this.extrude(poly, H, this.wall, PLINTH);
 
-    // 白色横向楼层带（实景最强特征）
+    // 入口立面采用橙红横梁与米色窗洞。
     const band = scalePoly(poly, c, 1.007);
     for (let f = 1; f < 5; f++) {
-      this.extrude(band, 0.5, this.trim, PLINTH + f * FLOOR - 0.25);
+      this.extrude(band, .75, this.wall, PLINTH + f * FLOOR - .375);
     }
-    // 女儿墙 + 屋面
-    this.extrude(scalePoly(poly, c, 1.012), PARAPET, this.trim, PLINTH + H);
-    this.extrude(scalePoly(poly, c, 1.002), 0.2, this.roof, PLINTH + H + 0.02);
+    // 卫星屋顶参考显示实际屋面，女儿墙沿边缘围合，不能用整块实体覆盖屋面。
+    const roofTop = PLINTH + H + 0.2;
+    this.extrude(poly, 0.2, this.roof, PLINTH + H).name = 'C07-roof-slab';
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      this.box(Math.hypot(dx, dz) + 0.12, PARAPET, 0.35, this.trim,
+        (a[0] + b[0]) / 2, roofTop + PARAPET / 2, (a[1] + b[1]) / 2,
+        Math.atan2(-dz, dx)).name = 'C07-parapet-' + i;
+    }
 
     this.buildWindows(poly, c);
     this.buildEntrance(poly, c);
 
     // 屋面天窗 + 设备
-    this.box(10, 0.5, 8, this.trim, c[0] + 4, PLINTH + H + 0.45, c[1] - 6);
-    this.box(3.6, 1.8, 5.5, this.trim, c[0] - 12, PLINTH + H + 1.0, c[1] + 4);
-    this.box(3.0, 1.4, 4.0, this.trim, c[0] + 14, PLINTH + H + 0.8, c[1] + 8);
+    this.box(10, 0.5, 8, this.trim, c[0] + 4, roofTop + 0.25, c[1] - 6).name = 'C07-roof-skylight';
+    this.box(3.6, 1.8, 5.5, this.trim, c[0] - 12, roofTop + 0.9, c[1] + 4).name = 'C07-roof-equipment-1';
+    this.box(3.0, 1.4, 4.0, this.trim, c[0] + 14, roofTop + 0.7, c[1] + 8).name = 'C07-roof-equipment-2';
   }
 
   // 通长玻璃窗带 + 白色竖梃
@@ -105,8 +114,27 @@ export class Chuangxin {
         nz = -nz;
       }
       const rot = Math.atan2(-dz, dx);
-      const ux = dx / len;
-      const uz = dz / len;
+      if (i===4) {
+        const add=(t,off,y,w,h,depth,mat)=>this.box(w,h,depth,mat,a[0]+dx*t+nx*off,y,a[1]+dz*t+nz*off,rot);
+        for (let f=0;f<5;f++) {
+          const y=PLINTH+f*FLOOR+2;
+          for(const side of [-1,1]) {
+            add(.5+side*.297,.08,y,len*.31,3.41,.23,this.wallLight);
+            for(let k=0;k<4;k++) {
+              const t=.5+side*(.18+k*.078);
+              add(t,.21,y,1.96,2.39,.16,this.glass);
+              add(t,.32,y+.79,1.97,.08,.12,this.dark);
+              add(t+.028,.4,y,.37,3.32,.8,this.trim);
+            }
+          }
+          if(f>0){
+            add(.5,.12,y,11,3.18,.25,this.glass);
+            for(let k=-3;k<=3;k++)add(.5+k*1.55/len,.25,y,.09,3.18,.12,this.dark);
+            add(.5,.27,y+.73,11,.08,.13,this.dark);
+          }
+        }
+        continue;
+      }
       for (let f = 0; f < 5; f++) {
         const y = PLINTH + f * FLOOR + 2.05;
         this.box(len - 0.8, 2.05, 0.2, this.glass, mx + nx * 0.07, y, mz + nz * 0.07, rot);
@@ -116,8 +144,7 @@ export class Chuangxin {
           this.box(0.13, 2.05, 0.28, this.trim, a[0] + dx * t + nx * 0.1, y, a[1] + dz * t + nz * 0.1, rot);
         }
       }
-      void ux;
-      void uz;
+
     }
   }
 
@@ -151,10 +178,10 @@ export class Chuangxin {
     }
 
     // 入口玻璃门带
-    const [gx, gz] = at(0.5, -0.05);
+    const [gx, gz] = at(0.5, .29);
     this.box(18, 4.2, 0.25, this.darkGlass, gx, PLINTH + 2.1, gz, rot);
     for (let k = 1; k < 5; k++) {
-      const [mx2, mz2] = at(0.5 - 0.36 + 0.18 * k, 0.0);
+      const [mx2, mz2] = at(0.5 - 0.36 + 0.18 * k, .33);
       this.box(0.16, 4.2, 0.36, this.trim, mx2, PLINTH + 2.1, mz2, rot);
     }
 
@@ -163,15 +190,18 @@ export class Chuangxin {
     this.box(20, 0.6, 7, this.trim, cx, 5.6, cz, rot);
     const [sx, sz] = at(0.5, 7.15);
     this.buildSign(sx, 6.55, sz, rot);
-    // 雨棚撑杆
-    for (const t of [0.18, 0.82]) {
-      const [s1x, s1z] = at(t, 6.9);
-      this.box(0.25, 5.2, 0.25, this.trim, s1x, 2.8, s1z);
+    // 撑杆位于平台内，柱脚落在平台面，柱顶接至雨棚底。
+    const supportBottom = 1.2;
+    const supportTop = 5.6 - 0.6 / 2;
+    for (const [index, t] of [0.5 - 9.2 / len, 0.5 + 9.2 / len].entries()) {
+      const [s1x, s1z] = at(t, 5.8);
+      this.box(0.25, supportTop - supportBottom, 0.25, this.trim,
+        s1x, (supportBottom + supportTop) / 2, s1z).name = 'C07-canopy-post-' + index;
     }
 
     // 通高玻璃楼梯塔（入口左侧）
     const [tx, tz] = at(0.1, 2.4);
-    this.box(7.5, H + 1.2, 6.5, this.wallLight, tx, PLINTH + (H + 1.2) / 2, tz, rot);
+    this.box(7.5, H + 1.2, 6.5, this.wallLight, tx, PLINTH + (H + 1.2) / 2, tz, rot).name = 'C07-stair-tower';
     const [fx, fz] = at(0.1, 5.7);
     this.box(6.2, H - 1.0, 0.25, this.glass, fx, PLINTH + (H - 1.0) / 2 + 0.4, fz, rot);
     for (let f = 1; f < 5; f++) {

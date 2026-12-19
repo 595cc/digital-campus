@@ -1,0 +1,51 @@
+{
+  "received": "2026-12-14",
+  "source": "用户提供的现场照片及文字说明",
+  "images": [
+    "ming-lake-stairs.jpg",
+    "ming-lake-bank.jpg",
+    "dormitory-c2.jpg",
+    "dormitory-facade.jpg",
+    "track-fence.jpg"
+  ],
+  "lake": {
+    "id": "stadium-pond",
+    "name": "明湖",
+    "reportedRoadToWaterDrop": [
+      3,
+      4
+    ],
+    "modelDrop": 3.5,
+    "confidence": "落差区间来自用户；3.5m及台阶位置、步道宽度为可调整建模假定，未作测绘量测",
+    "terrain": "南高北低；水平水面；南侧道路至水面暂取3.5m，向北降到田径场外道路与环湖步道基本平接。0.38m为水面至步道的正常超高。",
+    "grade": {
+      "northZ": 18,
+      "southZ": 94.12,
+      "rise": 3.12
+    }
+  },
+  "dormitories": {
+    "reference": "C2与宿舍正立面",
+    "appliesTo": "A/B/C/D/G 区共 28 栋宿舍；按既有轮廓与层数布置",
+    "features": [
+      "平屋顶露台",
+      "镂空屋顶梁柱构架",
+      "成组窗洞与白色框架",
+      "竖向空调机位",
+      "通高玻璃楼梯间",
+      "端部金属栏杆小阳台"
+    ],
+    "materials": "保持白模，实景立面色和贴图留待后续"
+  },
+  "trackFence": {
+    "photo": "track-fence.jpg",
+    "gate": "东侧临主干道，从北端向南约三分之一；入口通路接主干道",
+    "stand": "围栏在看台前侧两端收口，不包围看台",
+    "assumedDimensions": {
+      "height": 2.8,
+      "gateWidth": 5.2,
+      "postSpacing": 2.5
+    },
+    "confidence": "开口位置与看台断开关系由用户确认；具体构件尺寸按照片比例暂建，非测绘结果"
+  }
+}

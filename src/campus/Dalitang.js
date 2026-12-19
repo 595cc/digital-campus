@@ -131,7 +131,7 @@ export class Dalitang {
       const t = (deg * Math.PI) / 180;
       const px = cx + (R - 1.4) * Math.sin(t);
       const pz = cz + (R - 1.4) * Math.cos(t);
-      this.box(1.3, COL_H, 1.3, this.wall, px, PLINTH + COL_H / 2, pz);
+      this.box(1.3, COL_H, 1.3, this.trim, px, PLINTH + COL_H / 2, pz);
       this.box(1.7, 0.35, 1.7, this.trim, px, PLINTH + 0.175, pz);
       this.box(1.7, 0.35, 1.7, this.trim, px, PLINTH + COL_H - 0.175, pz);
     }
@@ -167,7 +167,15 @@ export class Dalitang {
     }
 
     // 屋面设备
-    this.box(5, 1.8, 4.0, this.wallLight, -W * 0.18, eave + 1.1, -Dp * 0.18);
+    // 白色中央大跨屋盖与西端两条红顶按卫星明暗分区布置。
+    this.box(W*.62, 1.4, Dp*.36, this.trim, 0, eave+1, -.015*Dp);
+    for (const side of [-1,1]) {
+      this.box(W*.113,1.7,Dp*.23,this.wall,side*W*.34,eave+1.15,-Dp*.295);
+      for(let j=0;j<4;j++) {
+        const z=-Dp*.33+j*Dp*.125;
+        this.box(.18,12.4,1.04,this.darkGlass,side*(W/2+.02),9.5,z);
+      }
+    }
   }
 
   // 四分之一圆环（幕墙底部挑檐）
@@ -222,7 +230,7 @@ export class Dalitang {
     ctx.font = '800 220px "Microsoft YaHei", "Noto Serif SC", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#3d4244';
+    ctx.fillStyle = '#f7ebd5';
     ['礼', '堂'].forEach((ch, i) => {
       ctx.fillText(ch, 130, 210 + i * 300);
     });

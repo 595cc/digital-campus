@@ -271,8 +271,9 @@ export class Duxing {
 
     const width = 16;
     const depth = 20;
-    const cx = p.x - nx * 9.4;
-    const cz = p.z - nz * 9.4;
+    // 窗带的端点是端塔外缘。原先将塔心放在这里，南端外挑了半塔宽。
+    const cx = p.x - nx * 9.4 - ux * (width / 2 - .35);
+    const cz = p.z - nz * 9.4 - uz * (width / 2 - .35);
     const rotY = Math.atan2(-uz, ux);
     const faceN = depth / 2;
 

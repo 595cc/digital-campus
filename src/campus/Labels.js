@@ -1,139 +1,76 @@
 import * as THREE from 'three';
-import data from '../../_ref/buildings-v2.json';
-import { heightAt } from './Terrain.js';
+import { primaryLabels } from './Places.js';
 
-// 楼名标签：Sprite 始终面向相机，屏幕尺寸固定，按相机距离淡出
+// Draw actual accessible buttons at projected anchors. A label always selects its own id.
 export class Labels {
-  constructor(scene, campus) {
-    this.group = new THREE.Group();
-    scene.add(this.group);
+  constructor(campus, places, select) {
+    this.visible=true;
+    this.container=document.getElementById('markers');
+    this.items=places.map(p=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='marker';
+      const rank=primaryLabels.indexOf(p.id);
+      const groupTitle=p.id==='U06'||p.id==='D01';
+      button.textContent=groupTitle?p.short:(p.dorm?p.name:p.title);
+      button.setAttribute('aria-label',p.title);
+      button.dataset.place=p.id;
+      button.dataset.kind=p.category;
+      button.hidden=true;
+      button.addEventListener('click',()=>select(p));
+      this.container.appendChild(button);
+      const lift=campus.lifts.get(p.id)?.lift??0;
+      const anchor=new THREE.Vector3(p.x,lift+p.height+1.4,p.z);
+      return {p,button,anchor,projected:new THREE.Vector3(),rank:rank<0?99:rank,groupTitle};
+    });
+    this.refreshWidths();
+  }
+  refreshWidths() {
+    const ctx=document.createElement('canvas').getContext('2d');
+    ctx.font='600 13px "Microsoft YaHei", sans-serif';
+    for(const item of this.items) item.width=ctx.measureText(item.button.textContent).width+38;
+  }
+  setVisible(flag) {
+    this.visible=flag;
+    this.container.hidden=!flag;
+  }
+  update(camera, target, active) {
+    if(!this.visible)return;
+    const w=innerWidth,h=innerHeight, small=w<=835&&h>590, overview=camera.position.distanceTo(target);
+    const taken=[], seen=new Set(), candidates=[];
+    const limit=small?6:Math.min(12,Math.floor(w/122));
+    const panels=[...document.querySelectorAll('.info:not([hidden]),#sun-panel:not([hidden]),#presets,.tools,#light:not([hidden])')].map(el=>el.getBoundingClientRect());
+    for(const item of this.items) {
+      const {anchor,p,projected:v,button}=item;
+      const dist=camera.position.distanceTo(anchor);
+      const chosen=active===p.id;
+      if (!chosen && ((overview>420 && item.rank===99 && dist>315)|| (overview<155 && dist>260) || (dist>1000 && item.rank>9))) continue;
+      v.copy(anchor).project(camera);
+      if(v.z< -1||v.z>1)continue;
+      const x=Math.round((v.x+1)*w/2), y=Math.round((1-v.y)*h/2);
+      const width=item.width;
+      if(x<width/2+8||x>w-width/2-8||y< (small?152:126)||y>h-(small?89:94)) continue;
+      if(!small && x<210 && y>h-195) continue;
 
-    // 标签要立在楼顶上方：基准用楼板实际抬到的高度（坡面模式下比中心地形高），
-    // 没有抬升记录时退回中心地形高度。
-    const baseOf = (building) => {
-      const info = campus && campus.lifts && campus.lifts.get(building.id);
-      return info ? info.lift : heightAt(building.x, building.z);
-    };
-
-    this.items = [];
-    for (const building of data.buildings) {
-      if (!building.name) continue;
-      const sprite = makeLabelSprite(building.name);
-      sprite.position.set(
-        building.x,
-        (building.height || 15) + 10 + baseOf(building),
-        building.z
-      );
-      this.group.add(sprite);
-      this.items.push(sprite);
+      if(panels.some(panel=>x+width/2>panel.left-6 && x-width/2<panel.right+6 && y>panel.top-5 && y-48<panel.bottom+5))continue;
+      const score=chosen?-10000:overview>420?item.rank*23+dist*.065:dist+item.rank*.35;
+      candidates.push({item,x,y,score,chosen});
     }
-
-    this._dir = new THREE.Vector3();
-    this._v = new THREE.Vector3();
-    this.visible = true;
-  }
-
-  // 楼名显示开关
-  setVisible(visible) {
-    this.visible = visible;
-    this.group.visible = visible;
-  }
-
-  // 远处淡出；屏幕上重叠的标签只保留离相机最近的一个，避免同名楼挤成一团
-  update(camera) {
-    if (!this.visible) return;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const p00 = camera.projectionMatrix.elements[0];
-    const p11 = camera.projectionMatrix.elements[5];
-    const forward = camera.getWorldDirection(this._dir);
-
-    const ordered = this.items
-      .map((sprite) => ({ sprite, distance: camera.position.distanceTo(sprite.position) }))
-      .sort((a, b) => a.distance - b.distance);
-
-    const kept = [];
-    for (const { sprite, distance } of ordered) {
-      const fade = THREE.MathUtils.clamp((2200 - distance) / 600, 0, 1);
-      if (fade <= 0.01) {
-        sprite.visible = false;
-        continue;
-      }
-
-      const toSprite = this._v.copy(sprite.position).sub(camera.position);
-      if (toSprite.dot(forward) <= 0) {
-        sprite.visible = false;
-        continue;
-      }
-
-      const ndc = this._v.copy(sprite.position).project(camera);
-      const w = sprite.scale.x * p00 * width * 0.5;
-      const h = sprite.scale.y * p11 * height * 0.5;
-      const x = (ndc.x * 0.5 + 0.5) * width;
-      const y = (-ndc.y * 0.5 + 0.5) * height;
-      const rect = { x: x - w * 0.5, y: y - h * 0.5, w, h };
-
-      if (kept.some((r) => overlaps(r, rect))) {
-        sprite.visible = false;
-        continue;
-      }
-      kept.push(rect);
-      sprite.visible = true;
-      sprite.material.opacity = fade;
+    candidates.sort((a,b)=>a.score-b.score);
+    const visible=new Set();
+    for (const {item,x,y,chosen} of candidates) {
+      const {p,button,width}=item;
+      const key=overview>340?p.short:p.id;
+      if(seen.has(key) && !chosen) continue;
+      if(taken.some(r=>Math.abs(x-r.x)<(width+r.width)/2+14 && Math.abs(y-r.y)<53))continue;
+      taken.push({x,y,width});seen.add(key);
+      visible.add(button);
+      const title=(item.groupTitle && overview>340 && !chosen) || p.dorm?p.short:p.title;
+      if(button.textContent!==title) button.textContent=title;
+      button.classList.toggle('selected',chosen);
+      button.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,calc(-100% - 16px))';
+      if(taken.length>=limit)break;
     }
+    for (const {button} of this.items) button.hidden=!visible.has(button);
   }
-}
-
-function overlaps(a, b) {
-  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-}
-
-// 用 Canvas 画一个圆角深色底 + 白字的标签贴图
-function makeLabelSprite(text) {
-  const font = '600 44px "Microsoft YaHei", system-ui, sans-serif';
-  const padX = 22;
-  const height = 72;
-
-  const measure = document.createElement('canvas').getContext('2d');
-  measure.font = font;
-  const width = Math.ceil(measure.measureText(text).width) + padX * 2;
-
-  const dpr = 2;
-  const canvas = document.createElement('canvas');
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
-
-  const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
-  const radius = height / 2;
-  ctx.beginPath();
-  ctx.roundRect(1, 1, width - 2, height - 2, radius);
-  ctx.fillStyle = 'rgba(14, 20, 26, 0.7)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  ctx.font = font;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#eef3f7';
-  ctx.fillText(text, width / 2, height / 2 + 1);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-
-  const material = new THREE.SpriteMaterial({
-    map: texture,
-    transparent: true,
-    depthWrite: false,
-    sizeAttenuation: false,
-  });
-
-  const sprite = new THREE.Sprite(material);
-  // sizeAttenuation=false 时 scale 以视口高度为单位，保持屏幕尺寸恒定
-  const labelHeight = 0.032;
-  sprite.scale.set(labelHeight * (width / height), labelHeight, 1);
-  sprite.renderOrder = 10;
-  return sprite;
 }

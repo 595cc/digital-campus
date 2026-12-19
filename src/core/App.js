@@ -1,218 +1,189 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CAMERA, COLORS } from './Config.js';
+import c02ModelUrl from '../assets/models/C02-xinnian.glb?url';
+import buildings from '../../_ref/buildings-v2.json';
+import { CAMERA } from './Config.js';
+import { Daylight } from './Daylight.js';
+import { Interface } from './Interface.js';
 import { Orbit } from '../controls/Orbit.js';
 import { Campus } from '../campus/Campus.js';
 import { Landscape } from '../campus/Landscape.js';
 import { Labels } from '../campus/Labels.js';
 import { Gate } from '../campus/Gate.js';
-import { buildTerrain, isTerrainEnabled, isCampusSlope } from '../campus/Terrain.js';
+import { Lakes } from '../campus/Lakes.js';
+import { Guide } from '../campus/Guide.js';
+import { buildTerrain, heightAt } from '../campus/Terrain.js';
 import { mergeStatic } from '../campus/mergeStatic.js';
+import { makePlaces } from '../campus/Places.js';
+import { installDormLod } from '../campus/DormLod.js';
+import { addSurroundings } from '../campus/Surroundings.js';
+import { decorateScene } from '../campus/Finishes.js';
 
-const KIND_LABELS = {
-  dormitory: '宿舍',
-  university: '教学 / 公共建筑',
-  custom: '服务 / 配套',
-};
-
-// 场景骨架：渲染器 + 相机 + 基础光 + 地面 + 校园白模
 export class App {
   constructor(canvas) {
-    this.canvas = canvas;
-
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    // 触屏设备像素密度高，1.5 倍已足够清晰，可显著降低填充率压力
-    const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarsePointer ? 1.5 : 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.72;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    // 场景与光照都是静态的：阴影贴图只在首帧生成一次，省掉每帧整套阴影 draw call
-    this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = true;
-
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(COLORS.background);
-    // 大气雾：颜色与背景一致，让远处地形融进天空；near 每帧按相机到校区的距离重算，校园本身不受影响
-    this.scene.fog = new THREE.Fog(COLORS.background, 2000, 4600);
-
-    // 程序化环境贴图，为后续 PBR 材质提供柔和反射
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.25;
+    this.canvas=canvas;
+    this.places=makePlaces(buildings.buildings);
+    this.byId=new Map(this.places.map(p=>[p.id,p]));
+    this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.4:1.8));
+    this.renderer.setSize(innerWidth,innerHeight);
+    this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    Object.assign(this.renderer.shadowMap,{enabled:true,type:THREE.PCFShadowMap,autoUpdate:false,needsUpdate:true});
+    this.scene=new THREE.Scene();
+    const pmrem=new THREE.PMREMGenerator(this.renderer);
+    const room=new RoomEnvironment();
+    this.scene.environment=pmrem.fromScene(room,.04).texture;
+    room.dispose();
     pmrem.dispose();
 
-    this.campus = new Campus(this.scene);
-    this.landscape = new Landscape(this.scene);
-    this.labels = new Labels(this.scene, this.campus);
-    this.gate = new Gate(this.scene, { x: 42, z: -482 });
-    this.addGround();
-    this.addLights(this.campus.bounds.center);
-
-    // 所有静态内容建完后统一合批：draw call 由网格数降到渲染状态数
-    // ?nomerge=1 保留逐栋网格，供定位「某个顶点属于哪栋楼」这类核对用
-    const mergeStart = performance.now();
-    this.batches = new URLSearchParams(window.location.search).has('nomerge')
-      ? []
-      : mergeStatic(this.scene);
-    this.mergeMs = Math.round(performance.now() - mergeStart);
-
-    this.camera = new THREE.PerspectiveCamera(
-      CAMERA.fov,
-      window.innerWidth / window.innerHeight,
-      CAMERA.near,
-      CAMERA.far
-    );
-
-    this.orbit = new Orbit(this.camera, this.canvas, this.campus.bounds);
-    this.applyCameraParam();
-
-    this.raycaster = new THREE.Raycaster();
-    this.pointer = new THREE.Vector2();
-    this.pointerDown = null;
+    this.campus=new Campus(this.scene);
+    this.landscape=new Landscape(this.scene,this.campus);
+    this.gate=new Gate(this.scene,{x:42,z:-482});
+    const ground=buildTerrain();
+    this.scene.add(ground);
+    addSurroundings(this.scene,ground,this.landscape);
+    const params=new URLSearchParams(location.search);
+    if(!params.has('nomerge'))installDormLod(this.campus);
+    const t=performance.now();
+    this.batches=params.has('nomerge')?[]:mergeStatic(this.scene);
+    this.mergeMs=Math.round(performance.now()-t);
+    this.day=new Daylight(this.scene,this.renderer,this.campus.bounds.center);
+    this.sun=this.day.sun;
+    decorateScene(this.scene,this.day.night);
+    this.lakes=new Lakes(this);
+    this.guide=new Guide(this.scene,buildings.buildings);
+    this.camera=new THREE.PerspectiveCamera(CAMERA.fov,innerWidth/innerHeight,CAMERA.near,CAMERA.far);
+    this.invalidate=this.invalidate.bind(this);
+    this.orbit=new Orbit(this.camera,canvas,this.campus.bounds,this.invalidate);
+    const cam=params.get('cam')?.split(',').map(Number);
+    if(cam?.length===6&&cam.every(Number.isFinite))this.orbit.setCamera(...cam);
+    this.labels=new Labels(this.campus,this.places,p=>this.select(p));
+    this.ui=new Interface(this);
+    this.pointer=new THREE.Vector2();
+    this.raycaster=new THREE.Raycaster();
     this.bindPicking();
-    this.bindLabelToggle();
-    this.bindTerrainStatus();
-
-    window.addEventListener('resize', () => this.resize());
+    window.__heightAt=heightAt;
+    window.addEventListener('resize',()=>this.resize());
+    canvas.addEventListener('webglcontextrestored',()=>{this.renderer.shadowMap.needsUpdate=true;this.invalidate();});
+    this.blenderModelPromise=this.loadBlenderC02();
+    this.gate.onReady=this.invalidate;
   }
-
-  // 点击拾取建筑：按下与抬起位移小于 5px 才算点击，避免拖拽视角时误弹卡片
+  async loadBlenderC02() {
+    try {
+      const {scene:root}=await new GLTFLoader().loadAsync(c02ModelUrl);
+      const {lift}=this.campus.attachBlenderModel(root,'C02');
+      decorateScene(root,this.day.night);
+      this.campus.releaseBlenderFallback('C02');
+      this.blenderModelInfo={id:'C02',meshes:root.children.length,lift};
+      return root;
+    } catch(error) {
+      this.blenderModelError=error;
+      this.campus.showBlenderFallback('C02');
+      console.warn('C02 已启用本地备用模型',error);
+      return null;
+    } finally {
+      this.renderer.shadowMap.needsUpdate=true;
+      this.invalidate();
+    }
+  }
   bindPicking() {
-    const canvas = this.renderer.domElement;
-
-    canvas.addEventListener('pointerdown', (e) => {
-      this.pointerDown = { x: e.clientX, y: e.clientY };
+    const c=this.canvas;
+    const down=new Set();
+    let start;
+    c.addEventListener('pointerdown',e=>{
+      down.add(e.pointerId);
+      start=down.size===1&&e.button===0?{x:e.clientX,y:e.clientY}:null;
     });
-
-    canvas.addEventListener('pointerup', (e) => {
-      const start = this.pointerDown;
-      this.pointerDown = null;
-      if (!start) return;
-      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
-      const building = this.pick(e);
-      if (building) this.showInfoCard(building);
+    c.addEventListener('pointercancel',e=>{down.delete(e.pointerId);start=null;});
+    c.addEventListener('pointermove',e=>{
+      if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>5)start=null;
+      if(!e.buttons&&e.pointerType==='mouse')c.style.cursor=this.pick(e)?'pointer':'grab';
+    });
+    c.addEventListener('pointerup',e=>{
+      down.delete(e.pointerId);
+      if(!start)return;
+      const d=Math.hypot(e.clientX-start.x,e.clientY-start.y);
+      start=null;
+      if(d>5)return;
+      const p=this.pick(e);
+      if(p)this.select(p);
       else this.hideInfoCard();
     });
-
-    canvas.addEventListener('pointermove', (e) => {
-      if (e.buttons !== 0) return;
-      canvas.style.cursor = this.pick(e) ? 'pointer' : 'default';
-    });
-
-    document.getElementById('info-close').addEventListener('click', () => this.hideInfoCard());
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.hideInfoCard();
-    });
   }
-
-  // 楼名显示开关
-  bindLabelToggle() {
-    const button = document.getElementById('label-toggle');
-    button.addEventListener('click', () => {
-      const next = !button.classList.contains('on');
-      button.classList.toggle('on', next);
-      this.labels.setVisible(next);
-    });
+  pick(e) {
+    const rect=this.canvas.getBoundingClientRect();
+    this.pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
+    this.raycaster.setFromCamera(this.pointer,this.camera);
+    const hit=this.raycaster.intersectObjects(this.campus.pickProxies,false)[0];
+    return this.byId.get(hit?.object.userData.id);
   }
-
-  // 右上角显示当前地形模式，方便确认预览开关是否生效
-  bindTerrainStatus() {
-    const el = document.getElementById('terrain-status');
-    if (!el) return;
-    if (!isTerrainEnabled()) el.textContent = '地形：关闭（平地）';
-    else if (isCampusSlope()) el.textContent = '地形：校外起伏 + 校内平整 + 两处绿山';
-    else el.textContent = '地形：校外起伏 · 校内平整';
+  select(place,focus=false) {
+    this.active=place;
+    this.ui.card(place);
+    this.highlight(place);
+    if(focus)this.focus();
+    this.invalidate();
   }
-
-  // ?cam=px,py,pz,tx,ty,tz 指定初始机位（可分享的视角链接）
-  applyCameraParam() {
-    const cam = new URLSearchParams(window.location.search).get('cam');
-    if (!cam) return;
-    const v = cam.split(',').map(Number);
-    if (v.length === 6 && v.every(Number.isFinite)) this.orbit.setCamera(...v);
+  focus() {
+    if(!this.active)return;
+    const p=this.active;
+    this.ui.frameDetails();
+    this.orbit.focus(p,this.campus.lifts.get(p.id)?.lift??heightAt(p.x,p.z));
   }
-
-  pick(event) {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.campus.pickProxies, false);
-    for (const hit of hits) {
-      if (hit.object.userData && hit.object.userData.id) return hit.object.userData;
+  highlight(p) {
+    if(this.halo){
+      this.halo.removeFromParent();
+      this.halo.geometry.dispose();
+      this.halo.material.dispose();
+      this.halo=null;
     }
-    return null;
+    if(!p)return;
+    const ring=p.polygon??Array.from({length:48},(_,i)=>[p.x+16*Math.cos(i*Math.PI/24),p.z+16*Math.sin(i*Math.PI/24)]);
+    const shape=new THREE.Shape(ring.map(([x,z])=>new THREE.Vector2(x,-z)));
+    for(const hole of p.parts?.[0]?.slice(1)??[]) {
+      shape.holes.push(new THREE.Path(hole.map(([x,z])=>new THREE.Vector2(x,-z))));
+    }
+    const geo=new THREE.ShapeGeometry(shape).rotateX(-Math.PI/2);
+    const mat=new THREE.MeshBasicMaterial({color:0x29cfa7,transparent:true,opacity:.26,side:THREE.DoubleSide,depthWrite:false,depthTest:false,toneMapped:false});
+    this.halo=new THREE.Mesh(geo,mat);
+    this.halo.position.y=(this.campus.lifts.get(p.id)?.lift??0)+p.height+.25;
+    this.halo.renderOrder=11;
+    this.scene.add(this.halo);
   }
-
-  showInfoCard(building) {
-    document.getElementById('info-name').textContent = building.name || '未命名';
-    document.getElementById('info-kind').textContent = KIND_LABELS[building.kind] || '其他';
-    document.getElementById('info-floors').textContent = `${building.floors} 层`;
-    document.getElementById('info-height').textContent = `${building.height} m`;
-    document.getElementById('info-id').textContent = building.id;
-    document.getElementById('info-card').classList.remove('hidden');
-  }
-
   hideInfoCard() {
-    document.getElementById('info-card').classList.add('hidden');
+    this.active=null;
+    this.camera.clearViewOffset();
+    this.highlight(null);
+    document.getElementById('info-card').hidden=true;
+    this.ui.clearRoute();
+    this.invalidate();
   }
-
-  addLights(target) {
-    const hemisphere = new THREE.HemisphereLight(0xffffff, 0x8a9088, 0.2);
-    this.scene.add(hemisphere);
-
-    this.sun = new THREE.DirectionalLight(0xffffff, 2.4);
-    this.sun.position.set(target.x - 450, 400, target.z - 350);
-    this.sun.target.position.copy(target);
-    this.scene.add(this.sun.target);
-
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    const half = 900;
-    this.sun.shadow.camera.left = -half;
-    this.sun.shadow.camera.right = half;
-    this.sun.shadow.camera.top = half;
-    this.sun.shadow.camera.bottom = -half;
-    this.sun.shadow.camera.near = 10;
-    this.sun.shadow.camera.far = 2500;
-    this.sun.shadow.camera.updateProjectionMatrix();
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.6;
-    this.scene.add(this.sun);
-  }
-
-  // 地面：地形网格（未启用地形时就是一块 4km 的平地，校内压低 0.6m 让位给校园地面）
-  addGround() {
-    const mesh = buildTerrain({ color: COLORS.ground });
-    this.scene.add(mesh);
-  }
-
-  start() {
-    this.renderer.setAnimationLoop(() => {
+  start() {this.invalidate();}
+  invalidate() {
+    if(this.frame)return;
+    this.frame=requestAnimationFrame(()=>{
+      this.frame=0;
       this.orbit.update();
-      this.labels.update(this.camera);
-      this.updateFog();
-      this.renderer.render(this.scene, this.camera);
+      const target=this.orbit.controls.target;
+      this.day.update(this.camera,target);
+      this.lakes.update(this.camera);
+      this.labels.update(this.camera,target,this.active?.id);
+      this.ui.update();
+      this.renderer.render(this.scene,this.camera);
+      if(!this.ready){
+        this.ready=true;
+        document.getElementById('loader').classList.add('done');
+      }
     });
   }
-
-  // 雾的起点跟着相机走：相机离校区越远，雾越晚开始，保证校园永远在雾外
-  updateFog() {
-    const fog = this.scene.fog;
-    if (!fog) return;
-    const distance = this.camera.position.distanceTo(this.campus.bounds.center);
-    fog.near = Math.max(1300, distance + 700);
-    fog.far = fog.near + 2600;
-  }
-
   resize() {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    this.camera.aspect = width / height;
+    this.camera.aspect=innerWidth/innerHeight;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(innerWidth,innerHeight);
+    if(this.ui.current)this.orbit.preset(this.ui.current,false);
+    if (this.active && !document.querySelector("#route").hidden) this.ui.route();
+    else if (this.active && this.camera.view?.enabled) this.ui.frameDetails();
+    this.invalidate();
   }
 }

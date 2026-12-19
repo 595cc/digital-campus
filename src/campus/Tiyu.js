@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { entranceLayout } from './SiteLayout.js';
 
 // 体育馆（U01）白模：依据校方 VR 全景「体育馆」场景实景 + 卫星影像重建。
 // 实景构成：主馆（白色四坡顶）＋ 朝广场的弧形玻璃幕墙主入口（挑出钢雨棚、台阶、馆名）
@@ -15,6 +16,7 @@ export class Tiyu {
   constructor(building) {
     this.group = new THREE.Group();
     this.meshes = [];
+    this.groundFootprints = [];
     this.building = building;
 
     this.wall = new THREE.MeshStandardMaterial({ color: 0xe7e4dd, roughness: 0.92, side: THREE.DoubleSide });
@@ -68,6 +70,10 @@ export class Tiyu {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
+    if (material === this.base && Math.abs(y - h / 2) < 1e-5) {
+      const c = Math.cos(rotY), s = Math.sin(rotY);
+      this.groundFootprints.push([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([u, v]) => [x + u * c + v * s, z - u * s + v * c]));
+    }
     return this.add(mesh);
   }
 
@@ -81,7 +87,17 @@ export class Tiyu {
     const mesh = new THREE.Mesh(geo, material);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = y0;
+    if (material === this.base && Math.abs(y0) < 1e-5) this.groundFootprints.push(points.map(p => [...p]));
     return this.add(mesh);
+  }
+
+  // 使用实际落地构件的轮廓，包含外伸台阶、附楼和钟楼；屋檐不作为基座。
+  getFoundationParts() {
+    this.group.updateWorldMatrix(true, false);
+    return this.groundFootprints.map(ring => [ring.map(([x, z]) => {
+      const p = new THREE.Vector3(x, 0, z).applyMatrix4(this.group.matrixWorld);
+      return [p.x, p.z];
+    })]);
   }
 
   build() {
@@ -124,49 +140,33 @@ export class Tiyu {
 
   // 主入口：朝广场一侧的弧形（内凹）玻璃幕墙 + 挑出雨棚 + 台阶 + 馆名
   buildEntrance(poly, c) {
-    // 取最西（u 最小）的边作为主入口立面
-    let best = null;
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i];
-      const b = poly[(i + 1) % poly.length];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (len < 20) continue;
-      const mu = (a[0] + b[0]) / 2;
-      if (!best || mu < best.mu) best = { a, b, len, mu };
-    }
-    if (!best) return;
-    let { a, b } = best;
-    if (a[1] > b[1]) [a, b] = [b, a];
-    const len = best.len;
-    const dx = (b[0] - a[0]) / len;
-    const dz = (b[1] - a[1]) / len;
-    // 外法线（背离形心）
-    let nx = dz;
-    let nz = -dx;
-    const mx = (a[0] + b[0]) / 2 - c[0];
-    const mz = (a[1] + b[1]) / 2 - c[1];
-    if (nx * mx + nz * mz < 0) {
-      nx = -nx;
-      nz = -nz;
-    }
+    // 临湖凹弧立面中部，使用与入口铺装一致的世界坐标基准。
+    const entry = entranceLayout(this.building);
+    this.group.updateWorldMatrix(true, false);
+    const inverse = this.group.matrixWorld.clone().invert();
+    const center = new THREE.Vector3(entry.origin[0], 0, entry.origin[1]).applyMatrix4(inverse);
+    const along = new THREE.Vector3(entry.origin[0] + entry.tangent[0], 0, entry.origin[1] + entry.tangent[1]).applyMatrix4(inverse).sub(center);
+    const outward = new THREE.Vector3(entry.origin[0] + entry.outward[0], 0, entry.origin[1] + entry.outward[1]).applyMatrix4(inverse).sub(center);
+    const len = entry.width;
+    const dx = along.x, dz = along.z, nx = outward.x, nz = outward.z;
     const rot = Math.atan2(-dz, dx);
-    const at = (t, off = 0) => [a[0] + dx * len * t + nx * off, a[1] + dz * len * t + nz * off];
-    const inset = (t) => 3.2 * (1 - Math.pow(2 * t - 1, 2)); // 内凹弧
+    const at = (t, off = 0) => [center.x + dx * len * (t - 0.5) + nx * off, center.z + dz * len * (t - 0.5) + nz * off];
+    const inset = (t) => 0.5 * (1 - Math.pow(2 * t - 1, 2)); // 入口局部轻微内凹
 
     // 弧形玻璃幕墙
     const N = 12;
     for (let i = 0; i < N; i++) {
       const t = (i + 0.5) / N;
-      const [px, pz] = at(t, -inset(t));
+      const [px, pz] = at(t, .77-inset(t));
       this.box(len / N + 0.1, H_WALL - 1.5, 0.3, this.glass, px, 0.5 + (H_WALL - 1.5) / 2, pz, rot);
-      this.box(0.3, H_WALL - 1.5, 0.5, this.trim, at(i / N, -inset(i / N))[0], 0.5 + (H_WALL - 1.5) / 2, at(i / N, -inset(i / N))[1], rot);
+      this.box(0.3, H_WALL - 1.5, 0.5, this.trim, at(i / N, .77-inset(i / N))[0], 0.5 + (H_WALL - 1.5) / 2, at(i / N, .77-inset(i / N))[1], rot);
     }
-    this.box(0.3, H_WALL - 1.5, 0.5, this.trim, at(1, -inset(1))[0], 0.5 + (H_WALL - 1.5) / 2, at(1, -inset(1))[1], rot);
+    this.box(0.3, H_WALL - 1.5, 0.5, this.trim, at(1, .77-inset(1))[0], 0.5 + (H_WALL - 1.5) / 2, at(1, .77-inset(1))[1], rot);
     // 幕墙横向分格
     for (const y of [5.4, 10.2]) {
       for (let i = 0; i < N; i++) {
         const t = (i + 0.5) / N;
-        const [px, pz] = at(t, -inset(t) + 0.1);
+        const [px, pz] = at(t, .89-inset(t));
         this.box(len / N + 0.1, 0.35, 0.42, this.trim, px, y, pz, rot);
       }
     }
@@ -178,20 +178,33 @@ export class Tiyu {
       this.box(3.2, H_WALL, 2.4, this.wallLight, px, 0.5 + H_WALL / 2, pz, rot);
     }
 
-    // 入口平台 + 台阶
-    const [qx, qz] = at(0.5, 5);
-    this.box(len - 2, PLATFORM, 10, this.base, qx, PLATFORM / 2, qz, rot);
+    // 4.4m 平台 + 八块实心踏步，末级与 0.22m 铺装齐平。
+    const [qx, qz] = at(0.5, 2.2);
+    this.box(len, PLATFORM, 4.4, this.base, qx, PLATFORM / 2, qz, rot);
     for (let k = 0; k < 8; k++) {
-      const h = PLATFORM - k * (PLATFORM / 8);
-      const [sx, sz] = at(0.5, 10 + 0.6 + k * 1.2);
-      this.box(len - 2, h, 1.2, this.base, sx, h / 2, sz, rot);
+      const h = PLATFORM - (k + 1) * (PLATFORM - 0.22) / 8;
+      const [sx, sz] = at(0.5, 4.65 + k * 0.5);
+      this.box(len, h, 0.5, this.base, sx, h / 2, sz, rot);
     }
 
     // 挑出钢雨棚（微上翘）+ V 形撑杆
     const canopyW = len * 0.78;
-    const canopyD = 10;
+    const canopyD = 5.4;
     const [cx, cz] = at(0.5, canopyD / 2 + 1.2);
-    const canopy = this.box(canopyW, 0.45, canopyD, this.trim, cx, 6.6, cz, rot);
+    const canopy = this.box(canopyW, 0.21, canopyD, this.glass, cx, 6.6, cz, rot);
+    for (let i=0;i<=12;i++){
+      const [x,z]=at(.11+.78*i/12,canopyD/2+1.2);
+      this.box(.15,.31,canopyD,this.dark,x,6.35,z,rot);
+    }
+    // The red crown and cream ribs are visible from the lake.
+    for (let i=0;i<=16;i++) {
+      const [x,z]=at(i/16,.85);
+      this.box(.16,1.08,2.4,this.trim,x,17.14,z,rot);
+    }
+    for (const [y,h,m] of [[15.41,1.29,this.wall],[17.55,.24,this.trim]]) {
+      const [x,z]=at(.5,.85);
+      this.box(len+.4,h,2.5,m,x,y,z,rot);
+    }
     canopy.rotation.z = 0;
     const [e1x, e1z] = at(0.5 - 0.3, canopyD + 1.0);
     const [e2x, e2z] = at(0.5 + 0.3, canopyD + 1.0);
@@ -212,8 +225,8 @@ export class Tiyu {
     }
 
     // 馆名
-    const [gx, gz] = at(0.5, -0.4);
-    this.buildSign(gx, 0.5 + 11.2, gz, Math.atan2(nx, nz));
+    const [gx, gz] = at(0.5, 1.13);
+    this.buildSign(gx, 0.5 + 8.64, gz, Math.atan2(nx, nz));
   }
 
   buildSign(x, y, z, rotY) {
@@ -225,7 +238,7 @@ export class Tiyu {
     ctx.font = '800 190px "Microsoft YaHei", "Noto Serif SC", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#3d4244';
+    ctx.fillStyle = '#d22227';
     ctx.fillText('体育馆', canvas.width / 2, canvas.height / 2 + 8);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -273,7 +286,7 @@ export class Tiyu {
     const cz = -53.1;
     const w = TOWER_W;
     this.box(w + 1.4, 0.5, w + 1.4, this.base, cx, 0.25, cz);
-    this.box(w, TOWER_H, w, this.wallLight, cx, 0.5 + TOWER_H / 2, cz);
+    this.box(w, TOWER_H, w, this.wall, cx, 0.5 + TOWER_H / 2, cz);
     // 顶部压顶
     this.box(w + 0.7, 0.5, w + 0.7, this.trim, cx, 0.5 + TOWER_H + 0.25, cz);
     this.box(w - 0.6, 0.3, w - 0.6, this.roof, cx, 0.5 + TOWER_H + 0.6, cz);

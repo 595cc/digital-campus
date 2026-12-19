@@ -1,0 +1,110 @@
+{
+  "id": "C02",
+  "name": "理想信念教育基地",
+  "revision": 7,
+  "createdOn": "2026-12-18",
+  "generator": "tools/blender/build-xinnian.py",
+  "blenderVersion": "5.2.1 LTS",
+  "coordinates": "metres; local X right / Y up / Z facade; site yaw applied by adapter",
+  "fit": {
+    "width": 43.739227365691775,
+    "depth": 84.0503421153366,
+    "angle": -2.7396396151630973,
+    "x": 57.71133057183593,
+    "z": -185.27176698433104
+  },
+  "footprint": [
+    [
+      85.41,
+      -220.81
+    ],
+    [
+      34.01,
+      -198.96
+    ],
+    [
+      12.6,
+      -183.97
+    ],
+    [
+      26.3,
+      -151.85
+    ],
+    [
+      54.14,
+      -159.99
+    ],
+    [
+      69.99,
+      -168.12
+    ],
+    [
+      102.11,
+      -188.25
+    ],
+    [
+      87.55,
+      -221.23
+    ]
+  ],
+  "dimensions": {
+    "plinth": 0.5,
+    "bodyHeight": 19.0,
+    "overallHeight": 20.5,
+    "frontOpeningWidth": 26.243536419415065,
+    "frontOpeningBottomWidth": 23.619182777473558,
+    "frontOpeningTaperRatio": 0.9,
+    "frontOpeningHeight": 12.0,
+    "entryPortalWidth": 16.27099258003734,
+    "entryPortalBottomWidth": 15.294733025235098,
+    "entryPortalTaperRatio": 0.94,
+    "entryPortalHeight": 10.3,
+    "entranceRecessDepth": 8.2,
+    "front": 42.0251710576683,
+    "frontCenter": 0.0,
+    "roofTop": 19.8
+  },
+  "references": [
+    "tools/mark/satellite.png",
+    "https://view.lanjiukj.com/#/panoview/50795?lan=0d6998",
+    "_ref/refs/shots/xinnian-vr.png",
+    "_ref/refs/shots/xinnian-real.png",
+    "_ref/refs/user-2026-12-15/c02-front-right.jpg",
+    "_ref/refs/user-2026-12-15/c02-front-center-a.jpg",
+    "_ref/refs/user-2026-12-15/c02-front-center-b.jpg"
+  ],
+  "limits": [
+    "Reconstructed from saved VR and supplied real-photo views; no original VR mesh was extracted.",
+    "Footprint, placement and orientation inherit the campus data; opening taper and side-window dimensions are visual estimates.",
+    "The opposite facade is unverified. Roof lattice and panel locations approximate the satellite crop.",
+    "Terracotta colour, reflectance and joint spacing estimated from the front photographs."
+  ],
+  "meshCount": 135,
+  "glbBytes": 94488,
+  "sourceModel": "models/blender/C02-xinnian.blend",
+  "editableComponentCount": 135,
+  "webDrawCallMeshes": 7,
+  "materialNames": [
+    "blue-smoke-glass",
+    "brushed-mullion",
+    "gray-plinth",
+    "gray-roof",
+    "oxide-shadow-gap",
+    "porcelain-portal",
+    "terracotta-cladding"
+  ],
+  "exportBytes": 94488,
+  "officialVrApiSha256": "9191f5bdad04bd3cfe6db5b5b5054d2fa93e233647e5d411d9931e069993e4f1",
+  "officialTourXmlSha256": "a15cd931960861a89516e26d4b800ae414389592fa4c9f21ff61e9a5aea2f34f",
+  "panoramaSceneCount": 109,
+  "panoramaUse": "visual reference only; no panorama imagery is packed into Blender or GLB",
+  "sourceReferencesUsed": [
+    "tools/mark/satellite.png",
+    "https://view.lanjiukj.com/#/panoview/50795?lan=0d6998",
+    "_ref/refs/shots/xinnian-vr.png",
+    "_ref/refs/shots/xinnian-real.png",
+    "_ref/refs/user-2026-12-15/c02-front-right.jpg",
+    "_ref/refs/user-2026-12-15/c02-front-center-a.jpg",
+    "_ref/refs/user-2026-12-15/c02-front-center-b.jpg"
+  ]
+}

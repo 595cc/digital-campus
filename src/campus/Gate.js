@@ -89,6 +89,7 @@ export class Gate {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = 8;
       this.buildStoneText(texture.image);
+      this.onReady?.();
     });
     this.nameTexture.colorSpace = THREE.SRGBColorSpace;
     this.nameTexture.anisotropy = 8;

@@ -1,14 +1,101 @@
+import { crossings,addPedestrianDetails } from './Pedestrian.js';
 import * as THREE from 'three';
 import data from '../../_ref/landscape-v2.json';
 import greenData from '../../_ref/green-v2.json';
 import buildingData from '../../_ref/buildings-v2.json';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS } from '../core/Config.js';
-import { heightAt, drapeGeometry, isCampusSlope } from './Terrain.js';
+import { heightAt, drapeGeometry } from './Terrain.js';
+import { stadiumBoundary } from './SiteLayout.js';
+import { TrackFence } from './TrackFence.js';
+import { addForecourts } from './Forecourts.js';
+import { MingLake } from './MingLake.js';
+import { getLakeLayout } from './Terrain.js';
+import { MING_LAKE } from './LakeSite.js';
+import { RoadNetwork } from './RoadNetwork.js';
+import { Greenery } from './Greenery.js';
+import { SportsCourts } from './SportsCourts.js';
 
 // 道路、水体、田径场、树木
+function shapeFromXZ(points) {
+  const shape = new THREE.Shape();
+  points.forEach(([x, z], index) => {
+    if (index === 0) shape.moveTo(x, -z);
+    else shape.lineTo(x, -z);
+  });
+  shape.closePath();
+  return shape;
+}
+
+function rectanglePath(cx, cz, width, depth) {
+  const x = width / 2;
+  const z = depth / 2;
+  return [[cx - x, cz - z], [cx + x, cz - z], [cx + x, cz + z], [cx - x, cz + z]];
+}
+
+function arcPath(cx, cz, radius, start, end, segments = 48, mirrorX = false) {
+  const points = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = start + ((end - start) * i) / segments;
+    const x = radius * Math.cos(a) * (mirrorX ? -1 : 1);
+    points.push([cx + x, cz + radius * Math.sin(a)]);
+  }
+  return points;
+}
+
+function circlePath(cx, cz, radius, segments = 64) {
+  return arcPath(cx, cz, radius, 0, Math.PI * 2, segments).slice(0, -1);
+}
+
+
+function ribbonGeometry(input, width, closed = false) {
+  const points = input.filter((point, index) => index === 0 || Math.hypot(point[0] - input[index - 1][0], point[1] - input[index - 1][1]) > 1e-5);
+  if (closed && points.length > 2 && Math.hypot(points[0][0] - points.at(-1)[0], points[0][1] - points.at(-1)[1]) < 1e-5) points.pop();
+  if (points.length < 2) return new THREE.BufferGeometry();
+  const half = width / 2;
+  const edges = points.map((point, index) => {
+    const previous = closed ? points[(index - 1 + points.length) % points.length] : points[Math.max(0, index - 1)];
+    const next = closed ? points[(index + 1) % points.length] : points[Math.min(points.length - 1, index + 1)];
+    const d0 = [point[0] - previous[0], point[1] - previous[1]];
+    const d1 = [next[0] - point[0], next[1] - point[1]];
+    const l0 = Math.hypot(...d0) || 1;
+    const l1 = Math.hypot(...d1) || 1;
+    const n0 = [-d0[1] / l0, d0[0] / l0];
+    const n1 = [-d1[1] / l1, d1[0] / l1];
+    let mx = n0[0] + n1[0];
+    let mz = n0[1] + n1[1];
+    const miter = Math.hypot(mx, mz);
+    if (miter < 1e-5) {
+      mx = n1[0] * half;
+      mz = n1[1] * half;
+    } else {
+      mx /= miter;
+      mz /= miter;
+      const denominator = Math.max(0.25, mx * n1[0] + mz * n1[1]);
+      const length = Math.min(half / denominator, half * 4);
+      mx *= length;
+      mz *= length;
+    }
+    return [[point[0] + mx, point[1] + mz], [point[0] - mx, point[1] - mz]];
+  });
+  const positions = [];
+  const count = closed ? points.length : points.length - 1;
+  for (let i = 0; i < count; i++) {
+    const j = (i + 1) % points.length;
+    const [left0, right0] = edges[i];
+    const [left1, right1] = edges[j];
+    positions.push(
+      left0[0], 0, left0[1], left1[0], 0, left1[1], right0[0], 0, right0[1],
+      left1[0], 0, left1[1], right1[0], 0, right1[1], right0[0], 0, right0[1]
+    );
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
 export class Landscape {
-  constructor(scene) {
+  constructor(scene, campus) {
     this.group = new THREE.Group();
     scene.add(this.group);
 
@@ -16,128 +103,88 @@ export class Landscape {
     this.addWater();
     this.addTracks();
     this.addCourts();
-    this.addLawns();
+    this.lake = new MingLake(this.group, getLakeLayout());
+    this.forecourts = addForecourts(this.group, campus, data.roads, buildingData.buildings);
+    const portals = this.forecourts.map(court => court.connection);
+    for (const fence of this.trackFences) portals.push(fence.layout.gate.roadEnds);
+    for (const stair of getLakeLayout()?.stairs || []) {
+      const dx = stair.head[0] - stair.foot[0], dz = stair.head[1] - stair.foot[1], length = Math.hypot(dx, dz);
+      const nx = -dz / length * stair.width / 2, nz = dx / length * stair.width / 2;
+      portals.push([[stair.head[0] + nx, stair.head[1] + nz], [stair.head[0] - nx, stair.head[1] - nz]]);
+    }
+    const walks=crossings(data.roads,this.forecourts);
+    portals.push(...walks.flatMap(w=>w.openings));
+    this.roadNetwork.addEdges(portals);
+    addPedestrianDetails(this,walks);
+    this.addLawns(campus);
     this.addTrees();
   }
 
-  // 草坪/林下地面：卫星植被掩膜矢量化（tools/build-green.py → _ref/green-v2.json），白模阶段平涂。
-  // 默认模式用全部绿地（山上是平的林下地面）；坡面模式只用山外平地部分，山上由地形 hillGrass 着色，
-  // 平面草坪留在那里会被山体地形盖住。平面放在 0.19：地面 0.15 之上、路面 0.22 之下。
-  addLawns() {
-    const patches = isCampusSlope() ? greenData.lawnsFlat : greenData.lawns;
-    const geometries = [];
-    for (const patch of patches) {
-      const shape = new THREE.Shape(patch.outer.map(([x, z]) => new THREE.Vector2(x, -z)));
-      for (const hole of patch.holes) {
-        shape.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
-      }
-      const geometry = new THREE.ShapeGeometry(shape);
-      geometry.rotateX(-Math.PI / 2);
-      geometries.push(geometry);
-    }
-    if (!geometries.length) return;
-    const material = new THREE.MeshStandardMaterial({ color: COLORS.lawn, roughness: 1 });
-    const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
-    mesh.position.y = 0.19;
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
+  addLawns(campus) {
+    this.greenery = new Greenery(this.group, { land: data, buildingData, greenData, campus,
+      roadNetwork: this.roadNetwork, forecourts: this.forecourts, lake: getLakeLayout() });
   }
 
   addRoads() {
-    const material = new THREE.MeshStandardMaterial({
-      color: COLORS.roads,
-      roughness: 0.95,
+    this.roadNetwork = new RoadNetwork(this.group, data.roads, {
+      exclude: getLakeLayout() ? [MING_LAKE.promenadeRoad] : [],
     });
+  }
 
-    for (const road of data.roads) {
-      const half = road.width / 2;
-      const positions = [];
-      const points = road.points;
-
-      for (let i = 0; i < points.length - 1; i++) {
-        const [ax, az] = points[i];
-        const [bx, bz] = points[i + 1];
-        const dx = bx - ax;
-        const dz = bz - az;
-        const len = Math.hypot(dx, dz) || 1;
-        const nx = (-dz / len) * half;
-        const nz = (dx / len) * half;
-
-        // 坡面模式下按 6m 细分：否则长路段只抬两端，中间一段会切进山丘里被地面盖住。
-        // 横向也要细分：路面只有两条边取高，地面在路中间拱起来时路面会被盖住。
-        const steps = isCampusSlope() ? Math.max(1, Math.ceil(len / 6)) : 1;
-        const wsteps = isCampusSlope() ? Math.max(1, Math.ceil(road.width / 6)) : 1;
-        for (let s = 0; s < steps; s++) {
-          const x0 = ax + (dx * s) / steps;
-          const z0 = az + (dz * s) / steps;
-          const x1 = ax + (dx * (s + 1)) / steps;
-          const z1 = az + (dz * (s + 1)) / steps;
-          for (let t = 0; t < wsteps; t++) {
-            // 横向第 t 条带：t=0 是 +n 侧，t=wsteps 是 -n 侧（wsteps=1 时与默认模式顶点顺序一致）
-            const f0 = 1 - (2 * t) / wsteps;
-            const f1 = 1 - (2 * (t + 1)) / wsteps;
-            positions.push(
-              x0 + nx * f0, 0, z0 + nz * f0,
-              x1 + nx * f0, 0, z1 + nz * f0,
-              x0 + nx * f1, 0, z0 + nz * f1,
-              x1 + nx * f0, 0, z1 + nz * f0,
-              x1 + nx * f1, 0, z1 + nz * f1,
-              x0 + nx * f1, 0, z0 + nz * f1
-            );
-          }
-        }
-      }
-
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, material);
-      // 坡面模式下再抬 6cm：地面是 6m 三角面线性插值，路面按顶点取高，贴合留点余量
-      mesh.position.y = isCampusSlope() ? 0.28 : 0.22;
-      mesh.receiveShadow = true;
-      drapeGeometry(geometry, mesh);
-      this.group.add(mesh);
-    }
+  addRibbon(points, width, material, { x = 0, z = 0, y = 0, rotation = 0, closed = false } = {}) {
+    const geometry = ribbonGeometry(points, width, closed);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotation;
+    this.group.add(mesh);
+    drapeGeometry(geometry, mesh);
+    return mesh;
   }
 
   addWater() {
-    const material = new THREE.MeshStandardMaterial({
-      color: COLORS.water,
-      roughness: 0.22,
-      metalness: 0.08,
-    });
+    const material = new THREE.MeshStandardMaterial({ color: COLORS.water, roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
+    material.userData.surface = 'water';
+    const bankMaterial = new THREE.MeshStandardMaterial({ color: 0x9ca19a, roughness: 0.94, side: THREE.DoubleSide });
 
     for (const pond of data.water) {
-      const shape = new THREE.Shape();
-      shape.absellipse(0, 0, pond.width / 2, pond.depth / 2, 0, Math.PI * 2);
-      const geometry = new THREE.ShapeGeometry(shape, 48);
+      if (getLakeLayout() && pond.id === MING_LAKE.id) continue;
+      const points = pond.polygon || Array.from({ length: 64 }, (_, i) => {
+        const a = (i / 64) * Math.PI * 2;
+        return [Math.cos(a) * pond.width / 2, Math.sin(a) * pond.depth / 2];
+      });
+      const geometry = new THREE.ShapeGeometry(shapeFromXZ(points), 1);
       geometry.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(pond.x, 0.26, pond.z);
-      mesh.rotation.y = -(pond.rotation || 0) * (Math.PI / 180);
+      mesh.position.set(pond.x || 0, 0.26, pond.z || 0);
+      mesh.name='library-water';
+      this.mirrorShore=points;
+      mesh.userData.keepGeometry=true;
+      mesh.rotation.y = -THREE.MathUtils.degToRad(pond.rotation || 0);
       mesh.receiveShadow = true;
       drapeGeometry(geometry, mesh);
       this.group.add(mesh);
+      if (pond.polygon) this.addRibbon(points, 0.65, bankMaterial, { y: 0.29, closed: true });
     }
   }
 
   addTracks() {
-    // 缓冲带为混凝土外沿，面层为橡胶颗粒，粗糙度按材质区分
     const apronMaterial = new THREE.MeshStandardMaterial({ color: COLORS.trackApron, roughness: 0.9 });
     const surfaceMaterial = new THREE.MeshStandardMaterial({ color: COLORS.trackSurface, roughness: 0.94 });
     const infieldMaterial = new THREE.MeshStandardMaterial({ color: COLORS.trackInfield, roughness: 1 });
+    infieldMaterial.userData.surface = 'field';
+    const laneMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e5db, roughness: 0.95, side: THREE.DoubleSide });
+    const fieldLineMaterial = new THREE.MeshStandardMaterial({ color: 0xe9ebe2, roughness: 0.95, side: THREE.DoubleSide });
+    const goalMaterial = new THREE.MeshStandardMaterial({ color: 0xe3e5df, roughness: 0.8, metalness: 0.1 });
+    const laneWidth = 1.22;
 
     for (const track of data.tracks) {
-      // 跑道为“两直道 + 两半圆”的体育场形，不再是椭圆
       const layers = [
-        { width: track.width + 8, depth: track.depth + 8, material: apronMaterial, y: 0.1 },
+        { width: track.width + 8, depth: track.depth + 8, material: apronMaterial, y: 0.3 },
         { width: track.width, depth: track.depth, material: surfaceMaterial, y: 0.38 },
         { width: track.width - 22, depth: track.depth - 22, material: infieldMaterial, y: 0.6 },
       ];
-
       for (const layer of layers) {
-        const shape = stadiumShape(layer.width, layer.depth);
-        const geometry = new THREE.ShapeGeometry(shape, 24);
+        const geometry = new THREE.ShapeGeometry(stadiumShape(layer.width, layer.depth), 24);
         geometry.rotateX(-Math.PI / 2);
         const mesh = new THREE.Mesh(geometry, layer.material);
         mesh.position.set(track.x, layer.y, track.z);
@@ -146,23 +193,60 @@ export class Landscape {
         drapeGeometry(geometry, mesh);
         this.group.add(mesh);
       }
-    }
 
+      const rotation = -THREE.MathUtils.degToRad(track.rotation || 0);
+      for (let lane = 0; lane <= 8; lane++) {
+        const width = track.width - 22 + lane * laneWidth * 2;
+        const depth = track.depth - 22 + lane * laneWidth * 2;
+        this.addRibbon(stadiumBoundary(width, depth, 40), 0.12, laneMaterial, {
+          x: track.x, z: track.z, y: 0.405, rotation, closed: true,
+        });
+      }
+
+      // 足球场、边线、半场线、罚球区和球门均按南北向主轴布置。
+      const fieldWidth = 64;
+      const fieldLength = 100;
+      const halfW = fieldWidth / 2;
+      const halfL = fieldLength / 2;
+      const line = (points, closed = false, width = 0.14) => this.addRibbon(points, width, fieldLineMaterial, {
+        x: track.x, z: track.z, y: 0.64, rotation, closed,
+      });
+      line(rectanglePath(0, 0, fieldWidth, fieldLength), true);
+      line([[-halfW, 0], [halfW, 0]]);
+      line(circlePath(0, 0, 9.15, 72), true);
+      for (const side of [-1, 1]) {
+        line(rectanglePath(0, side * (halfL - 16.5 / 2), 40.32, 16.5), true);
+        line(rectanglePath(0, side * (halfL - 5.5 / 2), 18.32, 5.5), true);
+        line(circlePath(0, side * (halfL - 11), 0.22, 24), true, 0.18);
+        const arc = side < 0
+          ? arcPath(0, side * (halfL - 11), 9.15, Math.PI * 0.205, Math.PI * 0.795, 28)
+          : arcPath(0, side * (halfL - 11), 9.15, Math.PI * 1.205, Math.PI * 1.795, 28);
+        line(arc, false, 0.14);
+
+        const goalGroup = new THREE.Group();
+        goalGroup.position.set(track.x, 0.62, track.z);
+        goalGroup.rotation.y = rotation;
+        this.group.add(goalGroup);
+        for (const postX of [-3.66, 3.66]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.44, 0.12), goalMaterial);
+          post.position.set(postX, 1.22, side * (halfL + 0.12));
+          goalGroup.add(post);
+        }
+        const crossbar = new THREE.Mesh(new THREE.BoxGeometry(7.44, 0.12, 0.12), goalMaterial);
+        crossbar.position.set(0, 2.44, side * (halfL + 0.12));
+        goalGroup.add(crossbar);
+      }
+    }
     this.addGrandstand();
+    this.trackFences = data.tracks.map(track => new TrackFence(this.group, track, data.grandstand, data.roads));
   }
 
-  // 西侧观众席：拱形大顶棚 + 蓝/红分区阶梯坐席 + 中央主席台 + 前排栏板与横幅
-  // 依据实景照片（校运会正面全景、2020 校运会侧前方近景、2025 运动会侧前方、五四仪式正面、招生航拍俯视、新校区航拍斜视）：
-  //   - 顶棚是沿看台长度方向的浅拱：拱脚落在两端立柱，中部比两端高约 5m；前缘比后缘高约 1.2m，后缘平面略向外凸
-  //   - 棚顶浅灰白、棚底深灰，棚下能看到沿进深方向的钢梁和沿长度方向的拱形檩条；看台背面封到棚底
-  //   - 坐席是混凝土台阶上的一把把座椅：两端蓝色、中间红色（红区约占全长 30%），红蓝之间是混凝土台阶通道
-  //   - 中央主席台在前排，红色台体；前排栏板上挂红底横幅；后墙背面有门洞和高窗
   addGrandstand() {
     const g = data.grandstand;
     if (!g) return;
 
     const seatsRed = new THREE.MeshStandardMaterial({ color: 0xa84a3f, roughness: 0.85 });
-    const seatsBlue = new THREE.MeshStandardMaterial({ color: 0x4580b0, roughness: 0.85 });
+    const seatsBlue = new THREE.MeshStandardMaterial({ color: 0x328578, roughness: 0.85 });
     const concrete = new THREE.MeshStandardMaterial({ color: 0xb9bdb9, roughness: 0.95, side: THREE.DoubleSide });
     const aisleMaterial = new THREE.MeshStandardMaterial({ color: 0x979c99, roughness: 0.95 });
     const podiumMaterial = new THREE.MeshStandardMaterial({ color: 0x8d3b31, roughness: 0.85 });
@@ -404,178 +488,15 @@ export class Landscape {
   }
 
   addCourts() {
-    const palette = {
-      tennis: { base: 0x4f7d57, cell: 0x4a6fa0 },
-      basketball: { base: 0xa8664e, cell: 0x8f9d86 },
-    };
-    const lineMaterial = new THREE.LineBasicMaterial({ color: 0xf2f4f0 });
-
-    for (const court of data.courts || []) {
-      const colors = palette[court.kind] || palette.basketball;
-
-      // 场地底板（人工标记轮廓）
-      const shape = new THREE.Shape();
-      court.polygon.forEach(([x, z], index) => {
-        if (index === 0) shape.moveTo(x, -z);
-        else shape.lineTo(x, -z);
-      });
-      shape.closePath();
-      const baseGeometry = new THREE.ShapeGeometry(shape);
-      baseGeometry.rotateX(-Math.PI / 2);
-      const base = new THREE.Mesh(
-        baseGeometry,
-        new THREE.MeshStandardMaterial({ color: colors.base, roughness: 1 })
-      );
-      base.position.y = 0.3;
-      base.receiveShadow = true;
-      drapeGeometry(baseGeometry, base);
-      this.group.add(base);
-
-      // 每块球场 + 白色边线
-      const cellMaterial = new THREE.MeshStandardMaterial({ color: colors.cell, roughness: 0.95 });
-      for (const cell of court.cells) {
-        const plane = new THREE.Mesh(
-          new THREE.PlaneGeometry(cell.w, cell.d).rotateX(-Math.PI / 2),
-          cellMaterial
-        );
-        plane.position.set(cell.x, 0.44, cell.z);
-        plane.rotation.y = -cell.rot;
-        plane.receiveShadow = true;
-        drapeGeometry(plane.geometry, plane);
-        this.group.add(plane);
-
-        const hw = cell.w / 2;
-        const hd = cell.d / 2;
-        const points = [
-          [-hw, 0, -hd],
-          [hw, 0, -hd],
-          [hw, 0, hd],
-          [-hw, 0, hd],
-          [-hw, 0, -hd],
-        ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
-        const line = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(points),
-          lineMaterial
-        );
-        line.position.set(cell.x, 0.48, cell.z);
-        line.rotation.y = -cell.rot;
-        drapeGeometry(line.geometry, line);
-        this.group.add(line);
-      }
-    }
+    this.courts = new SportsCourts(this.group, data.courts || []);
   }
 
   addTrees() {
-    const trees = data.trees;
-    const boundary = buildingData.meta.boundary_m;
-    const insideCampus = (x, z) => {
-      let inside = false;
-      for (let i = 0, j = boundary.length - 1; i < boundary.length; j = i++) {
-        const [xi, zi] = boundary[i];
-        const [xj, zj] = boundary[j];
-        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-      }
-      return inside;
-    };
-    // 两处绿山范围（与 tools/build-campus-hills.py 的 HILLS 一致）：山上和校外的树按针叶林处理，
-    // 校内的行道树/庭院树按阔叶处理（实景里校内是圆冠阔叶树，山上是密林）
-    const HILL_BOXES = [
-      [288, 600, -181, 200],
-      [120, 361, -390, -181],
-    ];
-    const onHill = (x, z) => HILL_BOXES.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
-
-    // 针叶：两层锥形树冠 + 矮树干；阔叶：两团圆冠 + 高树干（白模阶段，只做造型，平涂色）
-    const coniferCrown = mergeGeometries([
-      new THREE.ConeGeometry(3.4, 6, 6).translate(0, 4.8, 0),
-      new THREE.ConeGeometry(2.3, 5, 6).translate(0, 7.1, 0),
-    ]);
-    const coniferTrunk = new THREE.CylinderGeometry(0.3, 0.42, 2.4, 5).translate(0, 1.2, 0);
-    const broadleafCrown = mergeGeometries([
-      new THREE.IcosahedronGeometry(3.4, 1).scale(1, 0.82, 1).translate(0, 6, 0),
-      new THREE.IcosahedronGeometry(2.1, 1).translate(1.7, 5, 0.9),
-    ]);
-    const broadleafTrunk = new THREE.CylinderGeometry(0.3, 0.45, 4.4, 5).translate(0, 2.2, 0);
-
-    const conifers = [];
-    const broadleafs = [];
-    for (const tree of trees) {
-      (insideCampus(tree[0], tree[1]) && !onHill(tree[0], tree[1]) ? broadleafs : conifers).push(tree);
-    }
-
-    const crownMaterial = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6e6257, roughness: 0.95 });
-    const matrix = new THREE.Matrix4();
-    const color = new THREE.Color();
-    const position = new THREE.Vector3();
-    const quaternion = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-    const palette = COLORS.trees;
-
-    const build = (list, crown, trunk) => {
-      if (!list.length) return;
-      const crownMesh = new THREE.InstancedMesh(crown, crownMaterial, list.length);
-      const trunkMesh = new THREE.InstancedMesh(trunk, trunkMaterial, list.length);
-      crownMesh.castShadow = true;
-      crownMesh.receiveShadow = true;
-      trunkMesh.castShadow = true;
-
-      list.forEach(([x, z, radius], index) => {
-        const s = (radius || 7) / 7;
-        // 树冠底盘有半径：坡陡的地方只取中心高度会把底盘边缘埋进地里，
-        // 取「中心 + 底盘圆周」的最高地形作树根高度。
-        // 坡面模式下按树冠底盘的 5/6 个分段角取点（圆周 10 点），默认模式保持原来的 6 点取样。
-        let ground = heightAt(x, z);
-        const r = 3.4 * s;
-        if (isCampusSlope()) {
-          for (let k = 0; k < 10; k++) {
-            const a = (k / 10) * Math.PI * 2;
-            const h = heightAt(x + Math.sin(a) * r, z + Math.cos(a) * r);
-            if (h > ground) ground = h;
-          }
-        } else {
-          for (let k = 0; k < 6; k++) {
-            const a = (k / 6) * Math.PI * 2;
-            const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
-            if (h > ground) ground = h;
-          }
-        }
-        position.set(x, 0.15 + ground, z);
-        scale.set(s, s * (0.9 + ((x * 7 + z * 3) % 10) / 40), s);
-        matrix.compose(position, quaternion, scale);
-        crownMesh.setMatrixAt(index, matrix);
-        trunkMesh.setMatrixAt(index, matrix);
-        color.setHex(palette[Math.abs(x * 13 + z * 7) % palette.length]);
-        crownMesh.setColorAt(index, color);
-      });
-
-      crownMesh.instanceMatrix.needsUpdate = true;
-      trunkMesh.instanceMatrix.needsUpdate = true;
-      if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
-      this.group.add(crownMesh, trunkMesh);
-    };
-
-    build(conifers, coniferCrown, coniferTrunk);
-    build(broadleafs, broadleafCrown, broadleafTrunk);
+    this.greenery.addTrees(data.trees);
   }
 }
 
 // 体育场形轮廓：长轴沿 z，两端半圆、两侧直道
 function stadiumShape(width, depth) {
-  const r = width / 2;
-  const straight = Math.max(depth / 2 - r, 0);
-  const shape = new THREE.Shape();
-  const segments = 24;
-
-  shape.moveTo(r, -straight);
-  for (let i = 1; i <= segments; i++) {
-    const angle = -Math.PI * (i / segments);
-    shape.lineTo(r * Math.cos(angle), -straight + r * Math.sin(angle));
-  }
-  for (let i = 0; i <= segments; i++) {
-    const angle = Math.PI - Math.PI * (i / segments);
-    shape.lineTo(r * Math.cos(angle), straight + r * Math.sin(angle));
-  }
-  shape.closePath();
-  return shape;
+  return shapeFromXZ(stadiumBoundary(width, depth));
 }

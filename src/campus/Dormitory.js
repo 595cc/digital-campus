@@ -230,51 +230,54 @@ export class Dormitory {
     }
     const L = maxU - minU + EAVE * 2;
     const D = maxV - minV + EAVE * 2;
+    const centerU = (minU + maxU) / 2;
+    const centerV = (minV + maxV) / 2;
+    // 不规则轮廓的顶点均值不等于包围盒中心，屋面和屋顶构件统一按轮廓投影中心定位。
+    const roofX = c[0] + ux * centerU - uz * centerV;
+    const roofZ = c[1] + uz * centerU + ux * centerV;
     const rot = Math.atan2(-uz, ux);
 
-    // 坡屋面与两端山墙：先在 (X=长向, Z=进深) 标准坐标里建模，再旋转平移到楼栋中心
+    // 坡屋面与两端山墙按实际轮廓中心放置，檐口仍保留原有外挑。
     const roofGeo = gableRoofGeometry(L, D, RISE);
     roofGeo.rotateY(rot);
-    roofGeo.translate(c[0], roofY, c[1]);
+    roofGeo.translate(roofX, roofY, roofZ);
     this.push(roofGeo, this.roof);
     for (const side of [1, -1]) {
       const endGeo = gableEndGeometry(L, D, RISE, side);
       endGeo.rotateY(rot);
-      endGeo.translate(c[0], roofY, c[1]);
+      endGeo.translate(roofX, roofY, roofZ);
       this.push(endGeo, this.wallLight);
     }
-    // 檐口白色封边：沿两条长檐口布置，偏移沿外法线而不是世界 Z
+    // 檐口和檐底封板共用屋面中心，避免切角轮廓处出现错位。
     for (const s of [-1, 1]) {
-      const ex = c[0] - uz * s * (D / 2 - 0.06);
-      const ez = c[1] + ux * s * (D / 2 - 0.06);
+      const ex = roofX - uz * s * (D / 2 - 0.06);
+      const ez = roofZ + ux * s * (D / 2 - 0.06);
       this.box(L, 0.34, 0.18, this.trim, ex, roofY - 0.06, ez, rot);
     }
-    // 檐底封板：把挑檐与墙体之间的缝隙封住，避免从街面看到屋面内侧
     for (const s of [-1, 1]) {
       const off = D / 2 - EAVE / 2;
       this.box(L, 0.07, EAVE + 0.1, this.trim,
-        c[0] - uz * s * off, roofY - 0.06, c[1] + ux * s * off, rot);
+        roofX - uz * s * off, roofY - 0.06, roofZ + ux * s * off, rot);
       const off2 = L / 2 - EAVE / 2;
       this.box(EAVE + 0.1, 0.07, D, this.trim,
-        c[0] + ux * s * off2, roofY - 0.06, c[1] + uz * s * off2, rot);
+        roofX + ux * s * off2, roofY - 0.06, roofZ + uz * s * off2, rot);
     }
 
-    // 白色楼梯间出屋面（靠近一端，跨越屋脊）
-    const px = c[0] + ux * (maxU - 6.2);
-    const pz = c[1] + uz * (maxU - 6.2);
+    // 楼梯间靠近屋脊一端，并沿屋面进深居中。
+    const px = roofX + ux * (maxU - centerU - 6.2);
+    const pz = roofZ + uz * (maxU - centerU - 6.2);
     const ph = 3.4;
     this.box(6.4, ph, 5.0, this.wallLight, px, roofY + ph / 2, pz, rot);
     this.box(6.8, 0.22, 5.4, this.trim, px, roofY + ph + 0.11, pz, rot);
-    // 楼梯间朝阳台一侧的门洞与窗
     this.box(1.2, 2.2, 0.12, this.darkGlass,
       px + edge.nx * 2.56, roofY + 1.1, pz + edge.nz * 2.56, rot);
     this.box(1.0, 0.8, 0.12, this.darkGlass,
       px - edge.nx * 2.56, roofY + 2.2, pz - edge.nz * 2.56, rot);
 
-    // 屋面通风/设备小体块，落在屋脊附近
-    for (const [off, w, d, h] of [[maxU - 16, 1.6, 1.4, 0.9], [maxU - 24, 1.3, 1.2, 0.8]]) {
-      const ex = c[0] + ux * off;
-      const ez = c[1] + uz * off;
+    // 屋面设备沿屋脊布置，并使用校正后的屋面中心。
+    for (const [u, w, d, h] of [[maxU - centerU - 16, 1.6, 1.4, 0.9], [maxU - centerU - 24, 1.3, 1.2, 0.8]]) {
+      const ex = roofX + ux * u;
+      const ez = roofZ + uz * u;
       this.box(w, h, d, this.trim, ex, roofY + RISE - 0.35 + h / 2, ez, rot);
     }
   }

@@ -8,12 +8,11 @@ import * as THREE from 'three';
 //     颜色写进顶点色，一个桶 = 一个 draw call；
 //  2. 带贴图材质按「贴图源 + side + roughness + metalness + wrap + colorSpace」分桶，
 //     贴图自身的 repeat / offset / rotation 烘进 UV，颜色同样写进顶点色；
-//  3. 纯色 InstancedMesh 展开成普通几何并入对应桶（颜色 = 材质色 × 实例色）；
+//  3. 保留实例和 LOD 的空间包围盒，静态楼栋按校内分区合批；
 //  4. Line 按材质合并成 LineSegments。
 //
 // 不动：Sprite（楼名标签）、透明 / alphaTest 材质（需要逐对象排序）、
 //       不可见对象（合批会让它变成可见）、阴影开关（按桶取并集）。
-const _m = new THREE.Matrix4();
 const _n = new THREE.Matrix3();
 const _c = new THREE.Color();
 
@@ -72,7 +71,7 @@ function plainArray(attribute, itemSize) {
 // 祖先链上有不可见节点的对象不参与合批
 function hiddenInTree(object, root) {
   for (let node = object; node && node !== root; node = node.parent) {
-    if (node.visible === false) return true;
+    if (!node.visible || node.isLOD || node.userData.keepGeometry) return true;
   }
   return false;
 }
@@ -90,7 +89,9 @@ export function mergeStatic(root) {
       console.warn('[merge] 贴图不是 Texture，跳过：', material.type, material.map, object.name);
       return;
     }
-    const key = bucketKey(material);
+    const { x, z } = object.userData;
+    const zone = Number.isFinite(x) ? Math.floor(x / 250) + ',' + Math.floor(z / 250) : 'ground';
+    const key = [bucketKey(material), zone, material.userData.surface, material.emissive?.getHex(), material.emissiveIntensity].join('|');
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = { key, material, map: material.map || null, count: 0, cast: false, receive: false, cursor: 0 };
@@ -125,25 +126,7 @@ export function mergeStatic(root) {
       return;
     }
 
-    if (object.isInstancedMesh) {
-      if (!isBatchable(object.material)) return;
-      if (hiddenInTree(object, root)) return;
-      const geometry = object.geometry;
-      if (!geometry.attributes.normal) geometry.computeVertexNormals();
-      for (let i = 0; i < object.count; i++) {
-        object.getMatrixAt(i, _m);
-        const matrix = new THREE.Matrix4().multiplyMatrices(object.matrixWorld, _m);
-        const color = object.material.color.clone();
-        if (object.instanceColor) {
-          object.getColorAt(i, _c);
-          color.multiply(_c);
-        }
-        addSource(object.material, object, matrix, color, geometry);
-      }
-      removed.push(object);
-      return;
-    }
-
+    if (object.isInstancedMesh) return;
     if (!object.isMesh) return;
     if (hiddenInTree(object, root)) return;
 
@@ -153,7 +136,7 @@ export function mergeStatic(root) {
 
     // 多材质网格（如 ExtrudeGeometry 的「屋顶 + 立面」）：按 geometry.groups 拆成单材质源
     if (Array.isArray(object.material)) {
-      if (!geometry.groups || !geometry.groups.length) return;
+      if (!geometry.groups?.length || geometry.groups.some(g => !isBatchable(object.material[g.materialIndex]))) return;
       for (const group of geometry.groups) {
         const material = object.material[group.materialIndex];
         if (!isBatchable(material)) continue;
@@ -258,13 +241,9 @@ export function mergeStatic(root) {
     geometry.computeBoundingBox();
 
     const source = bucket.material;
-    const material = new source.constructor({
-      color: 0xffffff,
-      vertexColors: true,
-      side: source.side,
-      roughness: source.roughness,
-      metalness: source.metalness,
-    });
+    const material = source.clone();
+    material.color.set(0xffffff);
+    material.vertexColors = true;
     if (bucket.map) {
       // 贴图变换已烘进 UV，桶材质用单位变换的贴图副本（共享同一张图像，不重复上传）
       const map = bucket.map.clone();

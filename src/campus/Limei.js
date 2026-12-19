@@ -1,13 +1,9 @@
 import * as THREE from 'three';
 
-// 立美楼（U02）白模：依据校方 VR 全景「立美楼」场景实景重建。
-// 实景为五层弧形/多翼组合教学楼，主立面为朝向广场的弧形段，竖向窗列 + 横向楼板带，
-// 白色竖向壁柱、灰玻璃、浅灰屋面。此处直接按 OSM 真实轮廓拉伸，保证平面拓扑准确。
-// 白模只用白/浅灰墙体 + 灰玻璃 + 浅灰屋面，仅楼名用 CanvasTexture。
-const PLINTH = 0.6;
-const H = 20.5; // 五层
-const PARAPET = 1.2;
+import { splitLimei, hallHeight } from './LimeiPlan.js';
 
+// 校方「立美楼」能数出西端六排窗。鸟瞰二显示音乐厅低于教学翼。
+const PLINTH=.6, PARAPET=.93;
 export class Limei {
   constructor(building) {
     this.group = new THREE.Group();
@@ -52,80 +48,54 @@ export class Limei {
   }
 
   build() {
-    const poly = this.poly;
-    const c = this.centroid;
+    const {main,hall}=splitLimei(this.poly);
+    this.curtain=new THREE.MeshStandardMaterial({color:0x276690,roughness:.24,metalness:.2});
+    this.pv=new THREE.MeshStandardMaterial({color:0x36445b,roughness:.52});
+    this.extrude(this.poly,PLINTH,this.base,0);
+    this.wing(main,this.building.height,6,false);
+    this.wing(hall,hallHeight,2,true);
+    this.box(3.4,1.2,3,this.trim,12,PLINTH+this.building.height+.8,-10).name='U02-roof-equipment';
+  }
 
-    // 台基 / 主体 / 楼板带 / 女儿墙 / 屋面
-    this.extrude(scalePoly(poly, c, 1.02), PLINTH, this.base, 0);
-    this.extrude(poly, H, this.wall, PLINTH);
-    const band = scalePoly(poly, c, 1.005);
-    for (const y of [4.6, 8.6, 12.6, 16.6]) this.extrude(band, 0.3, this.trim, y);
-    this.extrude(scalePoly(poly, c, 1.012), PARAPET, this.trim, PLINTH + H);
-    this.extrude(scalePoly(poly, c, 1.002), 0.2, this.roof, PLINTH + H + 0.02);
-
-    // 各立面窗阵（沿真实轮廓逐边布窗）
-    const floors = [2.3, 6.3, 10.3, 14.3, 17.9];
-    const edgeW = 4.0;
-    const winW = 2.6;
-    for (let i = 0; i < poly.length - 1; i++) {
-      const [x1, z1] = poly[i];
-      const [x2, z2] = poly[i + 1];
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      if (len < 2.5) continue;
-      const ux = dx / len;
-      const uz = dz / len;
-      let nx = uz;
-      let nz = -ux;
-      const mx = (x1 + x2) / 2 - c[0];
-      const mz = (z1 + z2) / 2 - c[1];
-      if (nx * mx + nz * mz < 0) {
-        nx = -nx;
-        nz = -nz;
-      }
-      const n = Math.max(1, Math.round(len / edgeW));
-      for (let k = 0; k < n; k++) {
-        const t = (k + 0.5) / n;
-        const px = x1 + dx * t + nx * 0.12;
-        const pz = z1 + dz * t + nz * 0.12;
-        for (const y of floors) {
-          const g = new THREE.Mesh(new THREE.BoxGeometry(winW, 2.7, 0.18), this.glass);
-          g.position.set(px, PLINTH + y, pz);
-          g.rotation.y = Math.atan2(-dz, dx);
-          this.add(g);
+  wing(poly,height,floors,low) {
+    const top=PLINTH+height+.2, fh=height/floors;
+    this.extrude(poly,height,this.wall,PLINTH);
+    this.extrude(poly,.2,this.roof,top-.2).name=low?'U02-music-roof':'U02-roof-slab';
+    const winding=Math.sign(poly.reduce((sum,[x,z],i)=>{
+      const q=poly[(i+1)%poly.length]; return sum+x*q[1]-z*q[0];
+    },0));
+    for(let i=0;i<poly.length;i++){
+      const [x,z]=poly[i], [u,v]=poly[(i+1)%poly.length];
+      const dx=u-x,dz=v-z,l=Math.hypot(dx,dz);
+      if(l<.08)continue;
+      const nx=winding*dz/l,nz=-winding*dx/l;
+      const rot=Math.atan2(-dz,dx);
+      const on=(mat,t,out,y,w,h,d)=>this.box(w,h,d,mat,x+t*dx+nx*out,y,z+t*dz+nz*out,rot);
+      if(!(low&&i===poly.length-1))on(this.wall,.5,0,top+PARAPET/2,l+.13,PARAPET,.34).name='U02-parapet-'+i;
+      if(low && i===poly.length-1)continue;
+      const westEnd=!low && i===11, curtain=!low && i===12;
+      const cols=westEnd?5:Math.max(1,Math.round(l/(curtain?1.82:3.94)));
+      for(let f=0;f<floors;f++){
+        if(!low&&i===14&&f*fh<hallHeight)continue;
+        const y=PLINTH+f*fh;
+        if(!westEnd && !low)on(this.trim,.5,.09,y+fh-.21,l+.01,.22,.34);
+        if(low && f===1)continue;
+        for(let k=0;k<cols;k++){
+          if(westEnd&&k===4)continue;
+          const t=(k+.5)/cols, w=westEnd?1.65:l/cols*(low ? .63:curtain ? .99:.75);
+          const wh=westEnd?1.96:curtain?fh-.29:low?3:2.48;
+          on(curtain?this.curtain:this.glass,t,.08,y+fh*.5,w,wh,.18);
+          on(this.darkGlass,t,.17,y+fh*.5+.46,w,.075,.10);
+          on(this.darkGlass,t,.17,y+fh*.5,.073,wh,.10);
+          if(!westEnd&&!low)on(curtain?this.darkGlass:this.trim,k/cols,.21,y+fh/2,curtain ? .09:.35,fh,.36);
         }
       }
-    }
-
-    // 底层南向弧形段通长玻璃（门厅/展示面）
-    for (let i = 14; i < 21; i++) {
-      const [x1, z1] = poly[i];
-      const [x2, z2] = poly[i + 1];
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      if (len < 3) continue;
-      const mx = (x1 + x2) / 2;
-      const mz = (z1 + z2) / 2;
-      let nx = dz / len;
-      let nz = -dx / len;
-      if (nx * (mx - c[0]) + nz * (mz - c[1]) < 0) {
-        nx = -nx;
-        nz = -nz;
+      if(westEnd)this.buildSign(x+.87*dx+nx*.33,15.7,z+.87*dz+nz*.33,Math.atan2(nx,nz));
+      if(!low && [5,9,10,13].includes(i)){
+        const n=Math.floor(l/3.7);
+        for(let j=0;j<n;j++)on(this.pv,(j+.5)/n,-4.3,top+.12,l/n-.19,.24,5.7).name='U02-pv';
       }
-      this.box(len - 0.5, 3.6, 0.18, this.glass, mx + nx * 0.06, PLINTH + 1.9, mz + nz * 0.06, Math.atan2(-dz, dx));
     }
-
-    // 主入口：弧形段西端的两层圆角门厅（底层玻璃 + 白色上层 + 楼名）
-    // 楼名：放在朝田径场一侧（最西）的外墙上
-    const track = this.westEdge(poly, 8);
-    if (track) {
-      this.buildSign(track.mx + track.nx * 0.35, PLINTH + 15.4, track.mz + track.nz * 0.35, Math.atan2(track.nx, track.nz));
-    }
-
-    // 屋面设备
-    this.box(6, 1.8, 4.5, this.trim, c[0] + 6, PLINTH + H + 0.9, c[1] - 4);
   }
 
   box(w, h, d, material, x, y, z, rotY = 0) {
@@ -135,52 +105,21 @@ export class Limei {
     return this.add(mesh);
   }
 
-  cyl(r, h, material, x, y, z) {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32), material);
-    mesh.position.set(x, y, z);
-    return this.add(mesh);
-  }
-
-  // 找最西（面向田径场）的外墙边
-  westEdge(poly, minLen) {
-    let best = null;
-    let bestX = Infinity;
-    const c = this.centroid;
-    for (let i = 0; i < poly.length - 1; i++) {
-      const [x1, z1] = poly[i];
-      const [x2, z2] = poly[i + 1];
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      if (len < minLen) continue;
-      const mx = (x1 + x2) / 2;
-      if (mx >= bestX) continue;
-      const mz = (z1 + z2) / 2;
-      let nx = (z2 - z1) / len;
-      let nz = -(x2 - x1) / len;
-      if (nx * (mx - c[0]) + nz * (mz - c[1]) < 0) {
-        nx = -nx;
-        nz = -nz;
-      }
-      bestX = mx;
-      best = { mx, mz, nx, nz, len };
-    }
-    return best;
-  }
-
   buildSign(x, y, z, rotY) {
     const canvas = document.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 220;
+    canvas.width = 192;
+    canvas.height = 640;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.font = '800 150px "Microsoft YaHei", "Noto Serif SC", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#3d4244';
-    ctx.fillText('立美楼', canvas.width / 2, canvas.height / 2 + 6);
+    ctx.fillStyle = '#fff5df';
+    [...'立美楼'].forEach((v,i)=>ctx.fillText(v,96,110+i*207));
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 2.1), material);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.93, 6.5), material);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     this.add(mesh);
@@ -195,10 +134,6 @@ function centroid(pts) {
     z += pz;
   }
   return [x / pts.length, z / pts.length];
-}
-
-function scalePoly(pts, c, s) {
-  return pts.map(([x, z]) => [c[0] + (x - c[0]) * s, c[1] + (z - c[1]) * s]);
 }
 
 function ensureCCW(pts) {

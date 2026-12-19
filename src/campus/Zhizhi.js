@@ -17,12 +17,12 @@ const SOUTH_YARD = [-129.5, -345.5];
 
 // 每栋楼面向内院的一侧：轮廓节点索引区间（含首尾）与对应院落
 const INNER = {
-  U06: [{ range: [2, 5], yard: NORTH_YARD }],
+  U06: [{ range: [3, 4], yard: NORTH_YARD }],
   U07: [
-    { range: [0, 3], yard: NORTH_YARD },
-    { range: [4, 7], yard: SOUTH_YARD },
+    { range: [1, 2], yard: NORTH_YARD },
+    { range: [5, 6], yard: SOUTH_YARD },
   ],
-  U08: [{ range: [0, 3], yard: SOUTH_YARD }],
+  U08: [{ range: [1, 2], yard: SOUTH_YARD }],
   U09: [{ range: [0, 1], yard: NORTH_YARD }],
   U10: [{ range: [0, 1], yard: SOUTH_YARD }],
   U11: [{ range: [2, 3], yard: NORTH_YARD }],
@@ -31,9 +31,9 @@ const INNER = {
 
 // 外立面（不朝内院的可见面）节点索引区间
 const OUTER = {
-  U06: [[0, 1], [1, 2], [5, 0]],
-  U07: [[3, 4], [7, 0]],
-  U08: [[3, 4], [4, 5], [5, 0]],
+  U06: [[0, 1], [1, 2], [5, 6]],
+  U07: [[3, 4], [7, 8]],
+  U08: [[3, 4], [4, 5], [5, 6]],
   U09: [[2, 3]],
   U10: [[2, 3]],
   U11: [[0, 1]],
@@ -62,6 +62,7 @@ export class Zhizhi {
       dark: this.darkGlass,
       pillar: this.pillar,
       base: this.base,
+      panel: new THREE.MeshStandardMaterial({color:0x384960,roughness:.51}),
     };
     this.batch = new Map();
 
@@ -135,10 +136,36 @@ export class Zhizhi {
 
   buildPart(part) {
     const pts = this.uniquePoints(part.polygon);
+    if (part.height < HEIGHT) return this.buildPracticeWing(part,pts);
     this.buildBody(part, pts);
     this.buildParapet(part, pts);
     for (const cfg of INNER[part.id] || []) this.buildInner(part, pts, cfg);
     for (const [s, e] of OUTER[part.id] || []) this.buildOuter(part, pts, s, e);
+  }
+
+  // 卫星图浅色低屋面。全景内院西端明显低于两侧教学楼，连接处不再堆叠五层走廊。
+  buildPracticeWing(part,pts) {
+    const h=part.height;
+    const shape=new THREE.Shape(pts.map(([x,z])=>new THREE.Vector2(x,-z)));
+    const shell=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false}).rotateX(-Math.PI/2);
+    this.addMesh(new THREE.Mesh(shell,[this.wallLight,this.wall]),part);
+    for(const index of [0,2]) {
+      const s=this.segment(pts,index);
+      const nx=Math.sign(s.mx-part.x)*Math.abs(s.dz/s.len);
+      const nz=-nx*s.dx/s.dz;
+      const at=(kind,t,off,y,w,height,depth)=>this.item(part,kind,
+        s.ax+t*s.dx+nx*off,y,s.az+t*s.dz+nz*off,w,height,depth,s.rotY);
+      at('trim',.5,.04,h-.84,s.len,.18,.29);
+      at('trim',.5,.04,5.35,s.len,2.3,.21);
+      const n=Math.max(3,Math.round(s.len/5));
+      for(let j=0;j<n;j++) {
+        const t=(j+.5)/n;
+        at('dark',t,.05,2.08,s.len/n-.66,3.37,.14);
+        at('base',t,.14,2.1,.12,3.41,.12);
+        at('pillar',t,.16,3.4,s.len/n-.62,.11,.22);
+      }
+      at('base',.5,1.1,3.93,8,.24,2.35);
+    }
   }
 
   // 主体：按真实轮廓拉伸，顶面用屋面材质，侧面用墙色
@@ -154,6 +181,12 @@ export class Zhizhi {
     geometry.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(geometry, [this.roof, this.wall]);
     this.addMesh(mesh, part);
+    // 卫星图可见三列双排深色屋面阵列，避开居中楼梯间。
+    const line=this.segment(pts,part.id==='U08'?4:0);
+    for(const side of [-1,1])for(let i=0;i<11;i++)for(const offset of [-3.1,3.1]){
+      const u=side*(10+3.85*i);
+      this.item(part,'panel',part.x+u,HEIGHT+.19,part.z+offset+line.dz/line.dx*u,3.68,.25,4.25,line.rotY);
+    }
   }
 
   // 屋顶女儿墙：沿整圈轮廓压顶
@@ -298,6 +331,10 @@ export class Zhizhi {
         this.item(part, 'glass', g.mx + nx * 0.06, y + 2.0, g.mz + nz * 0.06, g.len - 0.8, 2.0, 0.12, g.rotY);
         this.item(part, 'trim', g.mx + nx * 0.1, y + 0.92, g.mz + nz * 0.1, g.len, 0.22, 0.22, g.rotY);
         this.item(part, 'trim', g.mx + nx * 0.1, y + 3.06, g.mz + nz * 0.1, g.len, 0.16, 0.2, g.rotY);
+      }
+      const bays=Math.max(2,Math.round(g.len/3.45));
+      for(let j=0;j<=bays;j++) {
+        this.item(part,'pillar',g.ax+j*g.dx/bays+nx*.16,HEIGHT/2,g.az+j*g.dz/bays+nz*.16,.32,HEIGHT,.34,g.rotY);
       }
       this.item(part, 'base', g.mx + nx * 0.12, 0.35, g.mz + nz * 0.12, g.len, 0.7, 0.3, g.rotY);
     }
