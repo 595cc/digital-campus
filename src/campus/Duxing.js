@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   brickSurface, plasterSurface, windowGlassSurface, glassSurface,
 } from './FacadeTextures.js';
+import emblemUrl from '../assets/jjvu-emblem.png';
 
 // 笃行楼（U13）还原版：按校方 VR「笃行楼」湖面视角实拍 + 卫星轮廓重建。
 // 平面为绕镜湖西侧的月牙形长楼，湖侧为凹面长立面，6 层；
@@ -633,102 +634,63 @@ export class Duxing {
     }
   }
 
-  // 入口门楣上的黑底白字 LED 横幅屏（实拍显示“综合布线实训室”）
+  // 入口门楣横匾“笃行楼”（实拍：门楣正上方楼名，深灰字）
   buildNameSign(x, y, z, nx, nz) {
     const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 128;
+    canvas.width = 800;
+    canvas.height = 180;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#0b0d0f';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // LED 点阵底纹
-    ctx.fillStyle = 'rgba(255,255,255,0.045)';
-    for (let yy = 4; yy < canvas.height; yy += 8) ctx.fillRect(0, yy, canvas.width, 1);
-    ctx.fillStyle = '#f4f1e6';
-    ctx.font = 'bold 82px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#3d4244';
+    ctx.font = 'bold 150px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('综合布线实训室', canvas.width / 2, canvas.height / 2 + 5);
-    ctx.fillStyle = '#d9b23c';
-    ctx.fillRect(26, 30, 10, canvas.height - 60);
-    ctx.fillRect(canvas.width - 36, 30, 10, canvas.height - 60);
+    ctx.fillText('笃行楼', canvas.width / 2, canvas.height / 2 + 6);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
-    const material = new THREE.MeshBasicMaterial({ map: texture });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 1.02), material);
-    plane.position.set(x + nx * 0.0, y, z + nz * 0.0);
+    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.35), material);
+    plane.position.set(x, y, z);
     plane.rotation.y = Math.atan2(nx, nz);
     this.group.add(plane);
     this.meshes.push(plane);
     plane.userData = this.building;
   }
 
-  // 门厅上方的圆形校徽
+  // 门厅上方的圆形校徽（九江职业大学真实校徽：蓝白圆形，Z/S 变体 + 1902）
   buildEmblem(x, y, z, nx, nz) {
     const rotY = Math.atan2(nx, nz);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.1, 40), this.trim);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.02, 40), this.trim);
     disc.position.set(x, y, z);
     disc.rotation.y = rotY;
     this.add(disc);
-
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.14, 0.07, 8, 44), this.glass);
-    ring.position.set(x + nx * 0.02, y, z + nz * 0.02);
-    ring.rotation.y = rotY;
-    this.add(ring);
 
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
-    // 圆形白底盘 + 深蓝刻度环 + 指针（校徽/时钟样式）
-    const cg = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
-    cg.addColorStop(0, '#fbf8ee');
-    cg.addColorStop(0.82, '#f1ead8');
-    cg.addColorStop(1, '#d9d0b9');
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(128, 128, 126, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#2c5f8a';
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    ctx.arc(128, 128, 110, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#c9a050';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(128, 128, 92, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#2c5f8a';
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      ctx.lineWidth = i % 3 === 0 ? 6 : 3;
-      ctx.beginPath();
-      ctx.moveTo(128 + Math.cos(a) * 82, 128 + Math.sin(a) * 82);
-      ctx.lineTo(128 + Math.cos(a) * 98, 128 + Math.sin(a) * 98);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = '#23415c';
-    ctx.lineWidth = 8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(128, 128);
-    ctx.lineTo(128, 62);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(128, 128);
-    ctx.lineTo(170, 150);
-    ctx.stroke();
-    ctx.fillStyle = '#c9a050';
-    ctx.beginPath();
-    ctx.arc(128, 128, 10, 0, Math.PI * 2);
-    ctx.fill();
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
     const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
-    const glyph = new THREE.Mesh(new THREE.CircleGeometry(0.86, 36), material);
+    const img = new Image();
+    img.onload = () => {
+      ctx.clearRect(0, 0, 256, 256);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(128, 128, 126, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.drawImage(img, 0, 0, 256, 256);
+      ctx.restore();
+      texture.needsUpdate = true;
+    };
+    img.src = emblemUrl;
+
+    const glyph = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), material);
     glyph.position.set(x + nx * 0.06, y, z + nz * 0.06);
     glyph.rotation.y = rotY;
     this.group.add(glyph);
