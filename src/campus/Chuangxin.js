@@ -39,8 +39,8 @@ export class Chuangxin {
     this.roof = mat({ color: 0xb2b5b4, roughness: 0.95, envMapIntensity: 0.35 });
     this.base = mat({ color: 0xa9a7a1, roughness: 0.92, envMapIntensity: 0.4 });
     this.dark = mat({ color: 0x3a3f42, roughness: 0.6, metalness: 0.3 });
-    this.blue = mat({ color: 0x1648c8, roughness: 0.55 });
-    this.yellowSign = mat({ color: 0xf0b429, roughness: 0.6 });
+    this.blue = mat({ color: 0x1d5be0, roughness: 0.55 });
+    this.yellowSign = mat({ color: 0xf5c11f, roughness: 0.6 });
 
     this.group.position.set(building.x, 0, building.z);
     this.poly = building.polygon.map(([x, z]) => [x - building.x, z - building.z]);
@@ -295,32 +295,43 @@ export class Chuangxin {
     }
 
     // ---- 入口右侧广场：蓝底白字院名牌 ----
-    this.buildNameSign(at, 34.9, 7.4);
+    this.buildNameSign(at, 35.8, 6.8);
   }
 
+  // 地面立式景观院名雕塑（对照实景放大图）：深色石质底座 + 亮蓝横条（右侧镂空延伸板）+ 悬挑亮黄横条
+  // + 黄条顶上无底板的白色立体字「创新创业学院」；底座左端立蓝/黄双色方柱 + 白色镂空竖牌。
   buildNameSign(at, tm, off) {
+    const p0 = at(0, 0), p1 = at(1, 0), pn = at(0, 1);
+    const ux = p1[0] - p0[0], uz = p1[2] - p0[2];
+    const nx = pn[0] - p0[0], nz = pn[2] - p0[2];
     const [sx, , sz] = at(tm, off);
-    // 沿立面横向摆放（与立面平行）
-    const ux = at(1, 0)[0] - at(0, 0)[0];
-    const uz = at(1, 0)[2] - at(0, 0)[2];
-    const srot = Math.atan2(-uz, ux);
-    // 底座（地面 y=0）+ 蓝条 + 黄条 + 蓝底白字横牌
-    this.box(3.8, 0.35, 0.5, this.dark, sx, 0.175, sz, srot);
-    this.box(3.2, 0.32, 0.42, this.blue, sx, 0.67, sz, srot);
-    this.box(4.0, 0.28, 0.34, this.yellowSign, sx + 0.25, 1.0, sz, srot);
-    // 蓝底白字横牌
-    const tex = makeSignTexture(1024, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#1648c8';
-      ctx.fillRect(0, 0, w, h);
+    const srot = Math.atan2(-uz, ux); // 宽沿立面、深沿外法线
+    const put = (w, h, d, mat, dt, y, dOff = 0) => {
+      this.box(w, h, d, mat, sx + ux * dt + nx * dOff, y, sz + uz * dt + nz * dOff, srot);
+    };
+
+    put(5.4, 0.88, 0.95, this.dark, 0, 0.44); // 深色石质底座
+    put(4.8, 0.78, 0.5, this.blue, 0.15, 1.27); // 亮蓝横条
+    put(1.6, 0.6, 0.18, this.blue, 3.3, 1.25); // 蓝条右侧镂空延伸板
+    put(5.2, 0.62, 0.8, this.yellowSign, -0.35, 1.97); // 悬挑亮黄横条（顶面 y=2.28）
+    // 左侧蓝/黄双色方柱 + 白色镂空竖牌
+    put(0.34, 3.3, 0.42, this.blue, -3.0, 1.65);
+    put(0.34, 3.5, 0.42, this.yellowSign, -2.62, 1.75);
+    put(0.9, 3.6, 0.14, this.trim, -2.8, 5.2);
+
+    // 黄条顶上无底板的白色立体字
+    const tex = makeSignTexture(1024, 200, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '700 148px "Microsoft YaHei", "Noto Sans SC", sans-serif';
+      ctx.font = '700 150px "Microsoft YaHei", "Noto Sans SC", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('创新创业学院', w / 2, h / 2 + 8);
+      ctx.fillText('创新创业学院', w / 2, h / 2 + 6);
     });
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1 });
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.15, 0.14), mat);
-    plate.position.set(sx, 1.75, sz);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.9), mat);
+    const dt = -0.5, dOff = 0.16;
+    plate.position.set(sx + ux * dt + nx * dOff, 2.74, sz + uz * dt + nz * dOff);
     plate.rotation.y = srot;
     this.add(plate);
   }
