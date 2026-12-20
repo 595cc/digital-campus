@@ -40,6 +40,12 @@ export class Tiyu {
     this.crown = mat({ color: 0x9d3f33, roughness: 0.62, envMapIntensity: 0.5 }); // 枣红大挑檐带
     this.dark = mat({ color: 0x3a4246, roughness: 0.5, metalness: 0.4, envMapIntensity: 2.2 }); // 深灰钢架/窗梃
     this.frame = mat({ color: 0x47545c, roughness: 0.42, metalness: 0.45, envMapIntensity: 2.4 }); // 幕墙细梃
+    // 入口玻璃门扇 + 不锈钢长拉手
+    this.doorGlass = new THREE.MeshStandardMaterial({
+      color: 0x5b9fd4, roughness: 0.1, metalness: 0.6, envMapIntensity: 6.4, side: THREE.DoubleSide,
+    });
+    this.doorGlass.userData.surface = 'glass';
+    this.chrome = mat({ color: 0xc8ced2, roughness: 0.25, metalness: 0.85, envMapIntensity: 3.2 });
 
     const fit = fitFootprint(building.polygon, building);
     this.cos = fit.cos;
@@ -197,9 +203,35 @@ export class Tiyu {
     }
     for (const y of [2.9, 7.6, 12.3]) {
       for (let i = 0; i < N; i++) {
+        if (y === 2.9 && i >= 4 && i <= 7) continue; // 给入口大门门楣让位
         const t = (i + 0.5) / N;
         const [px, pz] = at(t, .92 - inset(t));
         this.box(len / N + 0.1, 0.1, 0.2, this.frame, px, y, pz, rot);
+      }
+    }
+    // 落地玻璃大门（雨棚正下方中央：双扇对开玻璃门 + 两侧固定亮子，深灰门框 + 不锈钢长拉手）
+    {
+      const doorY0 = PLATFORM;
+      const doorH = 2.9;
+      const tOf = (m) => 0.5 + m / len;
+      const foot = 1.05 - inset(0.5);
+      // 门扇玻璃（左右各一扇）
+      for (const s of [-1, 1]) {
+        const [px, pz] = at(tOf(s * 0.68), foot - 0.05);
+        this.box(1.28, doorH - 0.14, 0.08, this.doorGlass, px, doorY0 + doorH / 2 - 0.02, pz, rot);
+      }
+      // 门框立挺：外框 2 + 门扇边 2 + 中缝 1
+      for (const m of [-2.72, -1.36, 0, 1.36, 2.72]) {
+        const [px, pz] = at(tOf(m), foot);
+        this.box(0.12, doorH, 0.16, this.frame, px, doorY0 + doorH / 2, pz, rot);
+      }
+      // 门楣横梁
+      const [tx2, tz2] = at(0.5, foot);
+      this.box(5.56, 0.15, 0.18, this.frame, tx2, doorY0 + doorH + 0.02, tz2, rot);
+      // 不锈钢长拉手（门扇中缝两侧）
+      for (const s of [-1, 1]) {
+        const [hx, hz] = at(tOf(s * 0.15), foot + 0.1);
+        this.box(0.055, 1.05, 0.065, this.chrome, hx, doorY0 + 1.15, hz, rot);
       }
     }
     // 立面顶部石材横带 + 两端砖墩
@@ -238,19 +270,21 @@ export class Tiyu {
       this.box(len + .4, h, d, m, x, y, z, rot);
     }
     canopy.rotation.z = 0;
+    // 斜拉钢杆：从雨棚前缘两端斜拉到幕墙高处（实景为高 level 斜拉杆，不在门前落地）
     const [e1x, e1z] = at(0.5 - 0.3, canopyD + 1.0);
     const [e2x, e2z] = at(0.5 + 0.3, canopyD + 1.0);
-    const [bx, bz] = at(0.5, 0.5);
-    for (const [ex, ez] of [
-      [e1x, e1z],
-      [e2x, e2z],
+    const anchorY = 11.8;
+    for (const [ex, ez, side] of [
+      [e1x, e1z, -1],
+      [e2x, e2z, 1],
     ]) {
+      const [bx, bz] = at(0.5 + side * 0.42, 0.5);
       const sx = ex - bx;
       const sz = ez - bz;
-      const sy = 6.4 - (PLATFORM + 0.2);
+      const sy = 6.4 - anchorY;
       const L = Math.hypot(sx, sz, sy);
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, L, 0.16), this.frame);
-      strut.position.set((ex + bx) / 2, PLATFORM + 0.2 + sy / 2, (ez + bz) / 2);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.14, L, 0.14), this.frame);
+      strut.position.set((ex + bx) / 2, (6.4 + anchorY) / 2, (ez + bz) / 2);
       strut.rotation.y = Math.atan2(-sz, sx);
       strut.rotation.z = Math.atan2(sy, Math.hypot(sx, sz)) - Math.PI / 2;
       this.add(strut);
