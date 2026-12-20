@@ -1,11 +1,15 @@
 import * as THREE from 'three';
+import {
+  brickSurface, glassSurface, windowGlassSurface, plasterSurface, makeSignTexture,
+  drawSpacedText, measureSpacedText,
+} from './FacadeTextures.js';
 
-// 一食堂（C20）白模：依据校方 VR 全景「一食堂」实景 + 卫星影像重建。
-// 实景为三层餐饮/商业综合体：东北、西南两侧各设一个玻璃门（分别朝创新创业学院与 A 区宿舍），
-// 东南侧为沿街店面并带外挑的电动车梯，二层为白色实墙上的成排方窗，
-// 三层为通长玻璃幕墙（世纪华联超市层），顶部为白色板材招牌带；
-// 平屋顶为两组各四道长条天窗，东南端为略高的白框玻璃体量与排气管。
-// 白模只用白/浅灰墙体 + 灰玻璃 + 浅灰屋面，食堂名用 CanvasTexture。
+// 一食堂（C20）还原版：依据校方 VR 全景「一食堂 / 世纪华联超市」实景 + 卫星影像重建。
+// 三层餐饮/商业综合体：首层橙红清水砖墙裙 + 内凹灰蓝玻璃店面，米白横带过渡；
+// 二层米白墙成排白框蓝灰窗；三层通长蓝反射玻璃幕墙（世纪华联超市层，贴蓝色海报）；
+// 顶部白色铝板招牌带（竖缝），蓝色大字「世纪华联超市」，板带下沿一条蓝线；
+// 东南沿街面东端为室外自动扶梯：半透明蓝玻璃弧拱罩 + 白色钢桁架/斜撑，底部白色半圆拱门头
+// 与涂鸦矮墙；屋面两组长条天窗、东南端白框玻璃楼梯间与排气管。
 const H = 15; // 三层
 const PLINTH = 0.6;
 const PARAPET = 1.0;
@@ -15,15 +19,55 @@ export class Canteen1 {
     this.group = new THREE.Group();
     this.meshes = [];
     this.building = building;
+    this.customFinish = true; // 自带写实材质，跳过统一调色板
 
-    this.wall = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.92, side: THREE.DoubleSide });
-    this.wallLight = new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.9, side: THREE.DoubleSide });
-    this.trim = new THREE.MeshStandardMaterial({ color: 0xfbfaf7, roughness: 0.82, side: THREE.DoubleSide });
-    this.glass = new THREE.MeshStandardMaterial({ color: 0x9aa7ad, roughness: 0.26, metalness: 0.24 });
-    this.darkGlass = new THREE.MeshStandardMaterial({ color: 0x5b676e, roughness: 0.36, metalness: 0.16 });
-    this.roof = new THREE.MeshStandardMaterial({ color: 0xafb2b1, roughness: 0.95, side: THREE.DoubleSide });
-    this.base = new THREE.MeshStandardMaterial({ color: 0xc1c0bb, roughness: 0.95, side: THREE.DoubleSide });
-    this.dark = new THREE.MeshStandardMaterial({ color: 0x3d4244, roughness: 0.6 });
+    // 程序化 PBR 贴图组（颜色 + 粗糙度 + 凹凸）
+    const brickSet = brickSurface({
+      cols: 5, rows: 15, seed: 121,
+      colors: ['#c06a48', '#c97754', '#b45f3f', '#cd7d59', '#b96647', '#c4714f'],
+      mortar: '#d8c4b0',
+    });
+    const creamSet = plasterSurface({ base: '#e8e4da', seed: 123 });
+    const whiteSet = plasterSurface({ base: '#f2f0ea', seed: 125, streak: 'rgba(80,74,62,0.04)' });
+    const roofSet = plasterSurface({ base: '#bdbdba', seed: 127, rough: 0.92 });
+    const baseSet = plasterSurface({ base: '#a9a6a0', seed: 129, rough: 0.9 });
+    const winSet = windowGlassSurface({ seed: 35 });
+    const storeSet = windowGlassSurface({ seed: 37, top: '#7b96ab', mid: '#4a6478', bottom: '#2e4254' });
+    const curtainSet = glassSurface({ seed: 41 });
+    for (const t of [curtainSet.map, curtainSet.roughnessMap]) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(3, 1);
+    }
+    const mat = (o) => new THREE.MeshStandardMaterial({
+      roughness: 1, metalness: 0, side: THREE.DoubleSide, ...o,
+    });
+
+    this.wall = mat({ ...creamSet, envMapIntensity: 0.45 });
+    this.wallLight = mat({ ...creamSet, envMapIntensity: 0.45 });
+    this.trim = mat({ ...whiteSet, envMapIntensity: 0.5 });
+    this.brick = mat({ ...brickSet, bumpScale: 0.9, envMapIntensity: 0.45 });
+    this.brick.userData.meterUV = 1;
+    this.glass = new THREE.MeshStandardMaterial({
+      ...curtainSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.4, side: THREE.DoubleSide,
+    }); // 三层通长幕墙
+    this.glass.userData.surface = 'glass';
+    this.windowGlass = new THREE.MeshStandardMaterial({
+      ...winSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.2, side: THREE.DoubleSide,
+    });
+    this.windowGlass.userData.surface = 'glass';
+    this.darkGlass = new THREE.MeshStandardMaterial({
+      ...storeSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.0, side: THREE.DoubleSide,
+    }); // 首层店面 / 玻璃门
+    this.darkGlass.userData.surface = 'glass';
+    this.roof = mat({ ...roofSet, envMapIntensity: 0.35 });
+    this.base = mat({ ...baseSet, envMapIntensity: 0.35 });
+    this.dark = mat({ color: 0x3d4244, roughness: 0.5, metalness: 0.35, envMapIntensity: 2.2 });
+    this.blue = mat({ color: 0x2b6aa3, roughness: 0.4, metalness: 0.35, envMapIntensity: 2.6 }); // 蓝色腰线
+    this.metal = mat({ color: 0xdadcdc, roughness: 0.32, metalness: 0.5, envMapIntensity: 3.2 }); // 扶梯钢架/扶手
+    this.canopyGlass = new THREE.MeshStandardMaterial({
+      color: 0xa3c0d4, transparent: true, opacity: 0.34, roughness: 0.1, metalness: 0.3,
+      envMapIntensity: 4.6, side: THREE.DoubleSide, depthWrite: false,
+    }); // 扶梯弧拱玻璃罩
 
     this.group.position.set(building.x, 0, building.z);
     this.poly = building.polygon.map(([x, z]) => [x - building.x, z - building.z]);
@@ -42,7 +86,9 @@ export class Canteen1 {
   }
 
   box(w, h, d, material, x, y, z, rotY = 0) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (material?.userData?.meterUV) scaleBoxUV(geo, w, h, d);
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     return this.add(mesh);
@@ -98,6 +144,17 @@ export class Canteen1 {
     for (const y of [13.0, 13.8]) {
       this.extrude(scalePoly(poly, c, 1.004), 0.14, this.base, PLINTH + y);
     }
+
+    // 首层橙红清水砖墙裙（0.6~4.3m）贴各外墙外皮，替代纯色墙体
+    for (const e of this.edges()) {
+      if (e.len < 4) continue;
+      this.box(e.len, 3.7, 0.12, this.brick, e.mx + e.nx * 0.06, PLINTH + 1.85, e.mz + e.nz * 0.06, e.rot);
+    }
+    // 顶部板带下沿蓝色腰线（实拍：3F 幕墙顶与白色板带之间一条蓝线）
+    for (const e of this.edges()) {
+      if (e.len < 8) continue;
+      this.box(e.len - 0.5, 0.22, 0.14, this.blue, e.mx + e.nx * 0.14, PLINTH + 11.74, e.mz + e.nz * 0.14, e.rot);
+    }
     // 女儿墙需做成环形薄墙：若直接实心拉伸会形成盖板，把屋面天窗和设备全部遮住
     this.extrudeRing(
       scalePoly(poly, c, 1.012),
@@ -118,6 +175,7 @@ export class Canteen1 {
     this.buildEntrance(-0.978, 0.207, true);
     this.buildStorefront();
     this.buildEscalator();
+    this.buildTopSign();
 
     // 东南端略高的白框玻璃体量 + 排气管
     this.box(10, 6, 9, this.wallLight, 25, PLINTH + H + 3.0, 8, 0.6);
@@ -152,6 +210,56 @@ export class Canteen1 {
     // 屋面设备：放在两组天窗之间的白色检修带上，避免压在天窗上
     this.box(4.2, 1.4, 3.2, this.trim, c[0] + ux * -4, PLINTH + H + 0.7, c[1] + uz * -4, axis);
     this.box(3.6, 1.2, 2.8, this.trim, c[0] + ux * 9, PLINTH + H + 0.6, c[1] + uz * 9, axis);
+  }
+
+  // 东南沿街立面顶部白色板带上的蓝色大字「世纪华联超市」+ 三层幕墙中段蓝色海报
+  buildTopSign() {
+    const edge = this.pickEdge(0.518, 0.856);
+    if (!edge) return;
+    const { len, faceRot, at } = edge;
+
+    const tex = makeSignTexture(1024, 160, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#2e6cab';
+      ctx.font = '800 118px "Microsoft YaHei", "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const text = '世纪华联超市';
+      const gap = 26;
+      const tw = measureSpacedText(ctx, text, gap);
+      drawSpacedText(ctx, text, (w - tw) / 2, h / 2 + 6, gap);
+    });
+    const signMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+    const [sx, sz] = at(0.47, 0.16);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(19.2, 3.0), signMat);
+    sign.position.set(sx, PLINTH + 13.85, sz);
+    sign.rotation.y = faceRot;
+    this.add(sign);
+
+    // 三层幕墙上的蓝色促销海报（实拍为整幅蓝色画面，白色标题块）
+    const posterTex = makeSignTexture(512, 256, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#2f7fc4');
+      g.addColorStop(0.55, '#1e5fa8');
+      g.addColorStop(1, '#1a4c8f');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillRect(38, 44, 260, 46);
+      ctx.fillRect(38, 112, 190, 26);
+      ctx.fillStyle = 'rgba(255,214,64,0.95)';
+      ctx.fillRect(38, 166, 150, 40);
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.beginPath();
+      ctx.arc(408, 128, 62, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    const posterMat = new THREE.MeshBasicMaterial({ map: posterTex, transparent: true });
+    const [px, pz] = at(0.44, 0.22);
+    const poster = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 2.9), posterMat);
+    poster.position.set(px, PLINTH + 9.7, pz);
+    poster.rotation.y = faceRot;
+    this.add(poster);
   }
 
   // 三层（8.35~12.25m）通长玻璃幕墙（超市层）
@@ -210,9 +318,40 @@ export class Canteen1 {
         const t = 0.5 + ((k - (count - 1) / 2) * 3.2) / len;
         const px = a[0] + dx * t + nx * 0.06;
         const pz = a[1] + dz * t + nz * 0.06;
-        this.box(2.3, 2.0, 0.14, this.glass, px, PLINTH + 5.65, pz, rot);
+        this.box(2.3, 2.0, 0.14, this.windowGlass, px, PLINTH + 5.65, pz, rot);
+        // 白色窗框四边（上、下、左、右）
+        this.box(2.5, 0.12, 0.2, this.trim, px, PLINTH + 6.7, pz, rot);
+        this.box(2.5, 0.14, 0.22, this.trim, px, PLINTH + 4.62, pz, rot);
+        const tx = dx / len * 1.2 * 0.5;
+        const tz = dz / len * 1.2 * 0.5;
+        this.box(0.12, 2.0, 0.2, this.trim, px - tx, PLINTH + 5.65, pz - tz, rot);
+        this.box(0.12, 2.0, 0.2, this.trim, px + tx, PLINTH + 5.65, pz + tz, rot);
       }
     }
+  }
+
+  // 各外墙边：长度、中点、外法线、沿边旋转角（local x 对齐边向量）
+  edges() {
+    const poly = this.poly;
+    const c = this.c;
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      const mx = (a[0] + b[0]) / 2;
+      const mz = (a[1] + b[1]) / 2;
+      let nx = dz / len;
+      let nz = -dx / len;
+      if (nx * (mx - c[0]) + nz * (mz - c[1]) < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      out.push({ a, b, dx, dz, len, mx, mz, nx, nz, rot: Math.atan2(-dz, dx) });
+    }
+    return out;
   }
 
   // 按朝向挑选外墙边：返回边起点/终点、外法线、沿边旋转角与取点函数
@@ -241,7 +380,8 @@ export class Canteen1 {
         bestDot = dot;
         best = {
           a, b, len, dx, dz, nx, nz,
-          rot: Math.atan2(nx, nz),
+          rot: Math.atan2(-dz, dx),      // 沿边盒体：local x 对齐边向量
+          faceRot: Math.atan2(nx, nz),   // 朝外贴片：Plane 正面朝外法线
           at: (t, off = 0) => [a[0] + dx * t + nx * off, a[1] + dz * t + nz * off],
         };
       }
@@ -253,7 +393,7 @@ export class Canteen1 {
   buildEntrance(dirX, dirZ, withSign) {
     const edge = this.pickEdge(dirX, dirZ);
     if (!edge) return;
-    const { dx, dz, len, rot, at } = edge;
+    const { dx, dz, len, rot, faceRot, at } = edge;
 
     // 底层玻璃门
     const [gx, gz] = at(0.5, 0.08);
@@ -283,7 +423,7 @@ export class Canteen1 {
     // 楼名牌挂在雨棚前缘外侧
     if (withSign) {
       const [sx, sz] = at(0.5, 4.3);
-      this.buildSign(sx, PLINTH + 4.0, sz, rot);
+      this.buildSign(sx, PLINTH + 4.0, sz, faceRot);
     }
   }
 
@@ -299,6 +439,18 @@ export class Canteen1 {
       const t = 0.5 + ((k - cols / 2) * 4.2) / len;
       const [px, pz] = at(t, 0.12);
       this.box(0.28, 3.3, 0.3, this.trim, px, PLINTH + 1.75, pz, rot);
+    }
+    // 砖柱：沿街立面两端墩柱 + 中间三根砖柱，把通长玻璃分成店面开间
+    const piers = [
+      [0.5 - (len / 2 - 2.0) / len, 2.6],
+      [0.30, 1.1],
+      [0.52, 1.1],
+      [0.74, 1.1],
+      [0.5 + (len / 2 - 2.0) / len, 2.6],
+    ];
+    for (const [t, w] of piers) {
+      const [px, pz] = at(t, 0.16);
+      this.box(w, 3.7, 0.3, this.brick, px, PLINTH + 1.85, pz, rot);
     }
   }
 
@@ -361,7 +513,7 @@ export class Canteen1 {
     // 两侧栏板玻璃 + 白色扶手
     for (const zs of [-1, 1]) {
       eb(slopeLen, 1.0, 0.07, slopeLen / 2, 0.55, zs * (W / 2 - 0.05), this.darkGlass);
-      eb(slopeLen, 0.1, 0.13, slopeLen / 2, 1.14, zs * (W / 2 - 0.05), this.trim);
+      eb(slopeLen, 0.1, 0.13, slopeLen / 2, 1.14, zs * (W / 2 - 0.05), this.metal);
     }
 
     // 弧形玻璃罩：沿坡向的一排弧面板 + 白色弧形肋
@@ -369,15 +521,7 @@ export class Canteen1 {
     const arcY = 0.85;
     const segs = 8;
     const chord = 2 * R * Math.sin(Math.PI / (2 * segs));
-    const canopyMat = new THREE.MeshStandardMaterial({
-      color: 0x9aa7ad,
-      roughness: 0.25,
-      metalness: 0.1,
-      transparent: true,
-      opacity: 0.42,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
+    const canopyMat = this.canopyGlass;
     for (let k = 0; k < segs; k++) {
       const th = ((k + 0.5) / segs) * Math.PI;
       const strip = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.05, chord), canopyMat);
@@ -425,6 +569,101 @@ export class Canteen1 {
         this.box(0.07, 0.95, 0.07, this.trim, px, H1 + 0.475, pz, edgeRot);
       }
     }
+
+    // ---- 下端入口：白色半圆拱门头（蓝字「世纪华联超市」）+ 涂鸦矮墙 ----
+    const lowOff = W / 2 + 0.3;
+    const [ax, az] = at(tLow, lowOff);
+    // 门头朝沿街来向（-edge 方向）
+    const portalRot = Math.atan2(-ex, -ez);
+    const back = 0.35; // 门头立在扶梯低端前 0.35m
+    const pcx = ax - ex * back;
+    const pcz = az - ez * back;
+    // 两侧白柱
+    for (const s of [-1, 1]) {
+      this.box(0.34, 2.35, 0.34, this.trim, pcx + nx * s * 1.78, PLINTH + 1.17, pcz + nz * s * 1.78, portalRot);
+    }
+    // 拱顶板：矩形 0.95m + 半圆 r=1.95m，厚 0.2m
+    const arch = new THREE.Shape();
+    const AR = 1.95;
+    arch.moveTo(-AR, 0);
+    arch.lineTo(AR, 0);
+    arch.absarc(0, 0, AR, 0, Math.PI, false);
+    arch.lineTo(-AR, 0);
+    const archMesh = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(arch, { depth: 0.2, bevelEnabled: false, curveSegments: 24 }),
+      this.trim
+    );
+    archMesh.position.set(pcx + ex * 0.1, PLINTH + 2.35, pcz + ez * 0.1);
+    archMesh.rotation.y = portalRot;
+    this.add(archMesh);
+    // 门头蓝字：世纪华联超市
+    const archTex = makeSignTexture(640, 128, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#2e6cab';
+      ctx.font = '800 82px "Microsoft YaHei", "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const text = '世纪华联超市';
+      const gap = 16;
+      const tw = measureSpacedText(ctx, text, gap);
+      drawSpacedText(ctx, text, (w - tw) / 2, h / 2 + 4, gap);
+    });
+    const archSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.35, 0.67),
+      new THREE.MeshBasicMaterial({ map: archTex, transparent: true, depthWrite: false })
+    );
+    archSign.position.set(pcx - ex * 0.14, PLINTH + 2.82, pcz - ez * 0.14);
+    archSign.rotation.y = portalRot;
+    this.add(archSign);
+
+    // 扶梯下部外侧彩色涂鸦矮墙（实拍：梯脚两侧彩色涂鸦墙）
+    const graffitiMat = new THREE.MeshStandardMaterial({
+      map: this.graffitiTexture(), roughness: 0.9, metalness: 0, envMapIntensity: 0.35,
+    });
+    const [gx1, gz1] = at(tLow + 2.4 / len, lowOff + 1.55);
+    this.box(5.6, 1.7, 0.22, graffitiMat, gx1, PLINTH + 0.85, gz1, edgeRot);
+    const [gx2, gz2] = at(tLow + 5.2 / len, lowOff - 1.6);
+    this.box(3.8, 1.45, 0.22, graffitiMat, gx2, PLINTH + 0.72, gz2, edgeRot);
+  }
+
+  // 涂鸦彩绘纹理（程序化：深底 + 彩色喷绘块 + 弧线点线）
+  graffitiTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#1b1d20';
+    ctx.fillRect(0, 0, 512, 160);
+    const cols = ['#e94e3c', '#2fb7e8', '#ffd23f', '#3ddc84', '#ff7ac8', '#8a5cff', '#ffffff', '#ff8a2b'];
+    let s = 7;
+    const rnd = () => {
+      s = (s * 16807) % 2147483647;
+      return s / 2147483647;
+    };
+    for (let i = 0; i < 46; i++) {
+      ctx.fillStyle = cols[Math.floor(rnd() * cols.length)];
+      const x = rnd() * 512;
+      const y = rnd() * 160;
+      const r = 10 + rnd() * 34;
+      ctx.globalAlpha = 0.82;
+      if (rnd() > 0.5) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, r * (0.4 + rnd() * 0.6), rnd() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.lineWidth = 4 + rnd() * 9;
+        ctx.strokeStyle = cols[Math.floor(rnd() * cols.length)];
+        ctx.beginPath();
+        ctx.moveTo(x - r, y + r * 0.4);
+        ctx.quadraticCurveTo(x, y - r, x + r, y + r * 0.2);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
   }
 
   // 沿边方向的旋转角（local x 对齐边向量）
@@ -464,6 +703,19 @@ export class Canteen1 {
     mesh.rotation.y = rotY;
     this.add(mesh);
   }
+}
+
+function scaleBoxUV(geo, w, h, d) {
+  const uv = geo.attributes.uv;
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
+  for (let f = 0; f < 6; f++) {
+    const [du, dv] = faces[f];
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * du, uv.getY(i) * dv);
+    }
+  }
+  uv.needsUpdate = true;
 }
 
 function centroid(pts) {
