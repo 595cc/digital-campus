@@ -1,28 +1,46 @@
 import * as THREE from 'three';
+import { makeSignTexture } from './FacadeTextures.js';
 
-// 创新创业学院（C07）白模：依据校方 VR 全景「创新创业学院」实景重建。
-// 实景为五层大体量建筑：橙红色墙面向白色横带 + 通长玻璃窗带（横向节奏很强），
-// 主入口设挑出雨棚与院名字牌，入口左侧为通高玻璃楼梯塔；平屋顶带天窗与设备。
-// 白模只用白/浅灰墙体 + 灰玻璃 + 浅灰屋面，院名用 CanvasTexture。
+// 创新创业学院（C07）写实还原：依据校方 VR 全景实景（蓝玖科技全景「创新创业学院」）。
+// 实景：亮橙色大框架（每层橙色横带 + 竖向橙色壁柱）围合米黄色墙面；
+// 中央为 4 层通高玻璃幕墙（橙色层间横带分隔 + 深灰细框），底层内凹玻璃门厅，
+// 门厅上方米黄色挑檐横梁 + 两根橙色方柱；右侧为米黄窗墙（白框双扇窗）与通高蓝色玻璃楼梯塔（橙色层带）；
+// 入口右侧广场立蓝底白字「创新创业学院」院名牌。屋面浅灰 + 天窗 + 设备。
 const H = 20.5; // 五层
 const PLINTH = 0.6;
 const FLOOR = H / 5;
 const PARAPET = 1.1;
+const BAND = 0.95; // 橙色层间横带高
 
 export class Chuangxin {
   constructor(building) {
     this.group = new THREE.Group();
     this.meshes = [];
     this.building = building;
+    this.customFinish = true; // 自带写实材质，跳过统一调色板
 
-    this.wall = new THREE.MeshStandardMaterial({ color: 0xe7e4dd, roughness: 0.92, side: THREE.DoubleSide });
-    this.wallLight = new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.9, side: THREE.DoubleSide });
-    this.trim = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, side: THREE.DoubleSide });
-    this.glass = new THREE.MeshStandardMaterial({ color: 0x98a4aa, roughness: 0.28, metalness: 0.22 });
-    this.darkGlass = new THREE.MeshStandardMaterial({ color: 0x5d6a71, roughness: 0.36, metalness: 0.16 });
-    this.roof = new THREE.MeshStandardMaterial({ color: 0xaeb1b0, roughness: 0.95, side: THREE.DoubleSide });
-    this.base = new THREE.MeshStandardMaterial({ color: 0xbfbeb9, roughness: 0.95, side: THREE.DoubleSide });
-    this.dark = new THREE.MeshStandardMaterial({ color: 0x3d4244, roughness: 0.6 });
+    const mat = (o) => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, ...o });
+
+    // 实景为亮橙/米黄涂料大面 + 反光蓝玻璃：用干净纯色 + 光照（1m 灰泥贴图在大面会显斑点阵，弃用）
+    this.orange = mat({ color: 0xf07a44, roughness: 0.84, envMapIntensity: 0.42 }); // 亮橙色框架/横带/柱
+    this.wall = mat({ color: 0xf6d08b, roughness: 0.88, envMapIntensity: 0.42 }); // 米黄墙面
+    this.wallLight = mat({ color: 0xf6d08b, roughness: 0.88, envMapIntensity: 0.42 });
+    this.cream = mat({ color: 0xfbe2ad, roughness: 0.82, envMapIntensity: 0.48 }); // 米黄挑檐/檐口
+    this.trim = mat({ color: 0xf4f1e8, roughness: 0.78, envMapIntensity: 0.5 }); // 白色窗框/压顶
+    this.frame = mat({ color: 0x51585c, roughness: 0.5, metalness: 0.45, envMapIntensity: 1.4 }); // 深灰细框
+    this.glass = new THREE.MeshStandardMaterial({
+      color: 0x9cc3e0, roughness: 0.08, metalness: 0.6, envMapIntensity: 5.6, side: THREE.DoubleSide,
+    }); // 浅蓝反光玻璃
+    this.glass.userData.surface = 'glass';
+    this.darkGlass = new THREE.MeshStandardMaterial({
+      color: 0x3d6280, roughness: 0.1, metalness: 0.55, envMapIntensity: 5.0, side: THREE.DoubleSide,
+    }); // 底层门厅玻璃
+    this.darkGlass.userData.surface = 'glass';
+    this.roof = mat({ color: 0xb2b5b4, roughness: 0.95, envMapIntensity: 0.35 });
+    this.base = mat({ color: 0xa9a7a1, roughness: 0.92, envMapIntensity: 0.4 });
+    this.dark = mat({ color: 0x3a3f42, roughness: 0.6, metalness: 0.3 });
+    this.blue = mat({ color: 0x1648c8, roughness: 0.55 });
+    this.yellowSign = mat({ color: 0xf0b429, roughness: 0.6 });
 
     this.group.position.set(building.x, 0, building.z);
     this.poly = building.polygon.map(([x, z]) => [x - building.x, z - building.z]);
@@ -64,16 +82,16 @@ export class Chuangxin {
     const poly = this.poly;
     const c = this.c;
 
-    // 台基 + 主体
+    // 台基 + 主体（米黄墙面）
     this.extrude(scalePoly(poly, c, 1.02), PLINTH, this.base, 0);
     this.extrude(poly, H, this.wall, PLINTH);
 
-    // 入口立面采用橙红横梁与米色窗洞。
+    // 橙色层间横带（每层顶 0.95m 厚）
     const band = scalePoly(poly, c, 1.007);
     for (let f = 1; f < 5; f++) {
-      this.extrude(band, .75, this.wall, PLINTH + f * FLOOR - .375);
+      this.extrude(band, BAND, this.orange, PLINTH + f * FLOOR - BAND);
     }
-    // 卫星屋顶参考显示实际屋面，女儿墙沿边缘围合，不能用整块实体覆盖屋面。
+    // 屋顶女儿墙压顶
     const roofTop = PLINTH + H + 0.2;
     this.extrude(poly, 0.2, this.roof, PLINTH + H).name = 'C07-roof-slab';
     for (let i = 0; i < poly.length; i++) {
@@ -95,10 +113,11 @@ export class Chuangxin {
     this.box(3.0, 1.4, 4.0, this.trim, c[0] + 14, roofTop + 0.7, c[1] + 8).name = 'C07-roof-equipment-2';
   }
 
-  // 通长玻璃窗带 + 白色竖梃
+  // 侧/背立面：连续玻璃窗带 + 白色竖梃 + 转角橙色壁柱（入口立面 index 4 单独处理）
   buildWindows(poly, c) {
     const n = poly.length;
     for (let i = 0; i < n; i++) {
+      if (i === 4) continue;
       const a = poly[i];
       const b = poly[(i + 1) % n];
       const dx = b[0] - a[0];
@@ -114,42 +133,27 @@ export class Chuangxin {
         nz = -nz;
       }
       const rot = Math.atan2(-dz, dx);
-      if (i===4) {
-        const add=(t,off,y,w,h,depth,mat)=>this.box(w,h,depth,mat,a[0]+dx*t+nx*off,y,a[1]+dz*t+nz*off,rot);
-        for (let f=0;f<5;f++) {
-          const y=PLINTH+f*FLOOR+2;
-          for(const side of [-1,1]) {
-            add(.5+side*.297,.08,y,len*.31,3.41,.23,this.wallLight);
-            for(let k=0;k<4;k++) {
-              const t=.5+side*(.18+k*.078);
-              add(t,.21,y,1.96,2.39,.16,this.glass);
-              add(t,.32,y+.79,1.97,.08,.12,this.dark);
-              add(t+.028,.4,y,.37,3.32,.8,this.trim);
-            }
-          }
-          if(f>0){
-            add(.5,.12,y,11,3.18,.25,this.glass);
-            for(let k=-3;k<=3;k++)add(.5+k*1.55/len,.25,y,.09,3.18,.12,this.dark);
-            add(.5,.27,y+.73,11,.08,.13,this.dark);
-          }
-        }
-        continue;
-      }
       for (let f = 0; f < 5; f++) {
-        const y = PLINTH + f * FLOOR + 2.05;
-        this.box(len - 0.8, 2.05, 0.2, this.glass, mx + nx * 0.07, y, mz + nz * 0.07, rot);
+        const y = PLINTH + f * FLOOR + 2.0;
+        this.box(len - 1.0, 2.3, 0.2, this.glass, mx + nx * 0.07, y, mz + nz * 0.07, rot);
+        // 横梃
+        this.box(len - 1.0, 0.08, 0.26, this.frame, mx + nx * 0.1, y + 0.35, mz + nz * 0.1, rot);
         const cols = Math.max(1, Math.round((len - 1.4) / 2.6));
         for (let k = 1; k < cols; k++) {
           const t = k / cols;
-          this.box(0.13, 2.05, 0.28, this.trim, a[0] + dx * t + nx * 0.1, y, a[1] + dz * t + nz * 0.1, rot);
+          this.box(0.13, 2.3, 0.28, this.trim, a[0] + dx * t + nx * 0.1, y, a[1] + dz * t + nz * 0.1, rot);
         }
       }
-
+      // 转角橙色壁柱
+      for (const t of [0, 1]) {
+        this.box(1.3, H, 0.16, this.orange,
+          a[0] + dx * t + nx * 0.08, PLINTH + H / 2, a[1] + dz * t + nz * 0.08, rot);
+      }
     }
   }
 
-  // 主入口：西南长边，挑出雨棚 + 院名字牌 + 通高玻璃楼梯塔 + 台阶
-  buildEntrance(poly, c) {
+  // 主入口立面（西南长边 edge 4→5，长约 45m）：左翼窗墙 + 中央玻璃幕墙/门厅 + 右侧窗墙 + 玻璃楼梯塔 + 院名牌
+  buildEntrance(poly) {
     const a = poly[4];
     const b = poly[5];
     const dx = b[0] - a[0];
@@ -161,74 +165,164 @@ export class Chuangxin {
     let nz = -ux;
     const mx0 = (a[0] + b[0]) / 2;
     const mz0 = (a[1] + b[1]) / 2;
-    if (nx * (mx0 - c[0]) + nz * (mz0 - c[1]) < 0) {
+    if (nx * (mx0 - this.c[0]) + nz * (mz0 - this.c[1]) < 0) {
       nx = -nx;
       nz = -nz;
     }
-    const rot = Math.atan2(nx, nz);
-    const at = (t, off = 0) => [a[0] + dx * t + nx * off, a[1] + dz * t + nz * off];
+    const rot = Math.atan2(nx, nz); // box 的宽沿立面走、深沿法线走
+    // tm: 沿立面距 a 的米数；off: 沿外法线出挑米数
+    const at = (tm, off = 0, y = 0) => [a[0] + ux * tm + nx * off, y, a[1] + uz * tm + nz * off];
+    const add = (w, h, d, mat, tm, off, y) => {
+      const [x, , z] = at(tm, off);
+      return this.box(w, h, d, mat, x, y, z, rot);
+    };
 
-    // 入口平台 + 台阶
-    const [px, pz] = at(0.5, 3.4);
-    this.box(22, 1.2, 6, this.base, px, 0.6, pz, rot);
-    for (let k = 0; k < 4; k++) {
-      const h = 1.2 - k * 0.28;
-      const [sx, sz] = at(0.5, 6.4 + 0.55 + k * 1.1);
-      this.box(22, h, 1.1, this.base, sx, h / 2, sz, rot);
+    // 立面分段（米）：0 左角柱 | 1.1–12.9 左翼窗墙 | 13.2–14.8 橙色主柱 | 14.8–30.8 中央幕墙及门厅 |
+    // 31.0–32.6 橙色主柱 | 32.9–37.2 右翼窗墙 | 37.4–44.4 玻璃楼梯塔
+    const E = 0.64;
+    const floorBase = (f) => PLINTH + f * FLOOR;
+
+    // ---- 左翼窗墙：每层 3 樘白框双扇窗 ----
+    const wingWin = (t0, t1, count, ww) => {
+      const span = t1 - t0;
+      for (let f = 0; f < 5; f++) {
+        const yc = floorBase(f) + 2.0;
+        for (let k = 0; k < count; k++) {
+          const tm = t0 + span * (k + 0.5) / count;
+          add(ww + 0.26, 2.5 + 0.26, 0.12, this.trim, tm, E + 0.06, yc); // 白色窗套
+          add(ww, 2.5, 0.16, this.glass, tm, E + 0.08, yc); // 玻璃
+          add(0.09, 2.5, 0.2, this.trim, tm, E + 0.12, yc); // 中梃
+          add(ww, 0.09, 0.2, this.trim, tm, E + 0.12, yc + 0.65); // 横梃（上亮窗）
+        }
+      }
+    };
+    wingWin(1.6, 12.6, 3, 2.3);
+
+    // ---- 橙色主柱（贯穿 5 层）----
+    for (const tm of [14.0, 31.8]) {
+      add(1.6, H, 0.28, this.orange, tm, E + 0.06, PLINTH + H / 2);
     }
+    // 左端转角柱（入口面）
+    add(1.3, H, 0.2, this.orange, 0.65, E + 0.06, PLINTH + H / 2);
 
-    // 入口玻璃门带
-    const [gx, gz] = at(0.5, .29);
-    this.box(18, 4.2, 0.25, this.darkGlass, gx, PLINTH + 2.1, gz, rot);
-    for (let k = 1; k < 5; k++) {
-      const [mx2, mz2] = at(0.5 - 0.36 + 0.18 * k, .33);
-      this.box(0.16, 4.2, 0.36, this.trim, mx2, PLINTH + 2.1, mz2, rot);
-    }
-
-    // 挑出雨棚 + 院名字牌
-    const [cx, cz] = at(0.5, 3.6);
-    this.box(20, 0.6, 7, this.trim, cx, 5.6, cz, rot);
-    const [sx, sz] = at(0.5, 7.15);
-    this.buildSign(sx, 6.55, sz, rot);
-    // 撑杆位于平台内，柱脚落在平台面，柱顶接至雨棚底。
-    const supportBottom = 1.2;
-    const supportTop = 5.6 - 0.6 / 2;
-    for (const [index, t] of [0.5 - 9.2 / len, 0.5 + 9.2 / len].entries()) {
-      const [s1x, s1z] = at(t, 5.8);
-      this.box(0.25, supportTop - supportBottom, 0.25, this.trim,
-        s1x, (supportBottom + supportTop) / 2, s1z).name = 'C07-canopy-post-' + index;
-    }
-
-    // 通高玻璃楼梯塔（入口左侧）
-    const [tx, tz] = at(0.1, 2.4);
-    this.box(7.5, H + 1.2, 6.5, this.wallLight, tx, PLINTH + (H + 1.2) / 2, tz, rot).name = 'C07-stair-tower';
-    const [fx, fz] = at(0.1, 5.7);
-    this.box(6.2, H - 1.0, 0.25, this.glass, fx, PLINTH + (H - 1.0) / 2 + 0.4, fz, rot);
+    // ---- 中央幕墙：2F–5F 玻璃幕墙（橙色层带已由主体横带给出）----
+    const cwT0 = 14.8, cwT1 = 30.8;
+    const cwW = cwT1 - cwT0, cwMid = (cwT0 + cwT1) / 2;
     for (let f = 1; f < 5; f++) {
-      const [ly, lz] = at(0.1, 5.78);
-      this.box(6.4, 0.3, 0.34, this.trim, ly, PLINTH + f * FLOOR, lz, rot);
+      const base = floorBase(f);
+      const h = 2.95, yc = base + 0.45 + h / 2;
+      add(cwW, h, 0.18, this.glass, cwMid, E + 0.07, yc);
+      // 竖梃（12 列）
+      for (let k = 0; k <= 12; k++) {
+        const tm = cwT0 + cwW * k / 12;
+        add(0.08, h, 0.16, this.frame, tm, E + 0.12, yc);
+      }
+      // 横梃（底框 + 中梃 + 顶框）
+      add(cwW, 0.12, 0.18, this.frame, cwMid, E + 0.12, base + 0.45);
+      add(cwW, 0.08, 0.16, this.frame, cwMid, E + 0.12, base + 2.35);
+      add(cwW, 0.1, 0.16, this.frame, cwMid, E + 0.12, base + 0.45 + h);
     }
+
+    // ---- 底层门厅（凹入玻璃门墙 + 米黄挑檐 + 橙色方柱）----
+    const lobbyBase = 1.2; // 入口平台顶面
+    const canopyBottom = floorBase(1) - 0.2; // 4.5
+    const lobbyH = canopyBottom - lobbyBase; // 3.3
+    const lobbyYc = (lobbyBase + canopyBottom) / 2;
+    add(cwW, lobbyH, 0.18, this.darkGlass, cwMid, E + 0.02, lobbyYc);
+    // 门厅细框：竖梃每 1.375m + 顶/底框
+    for (let k = 0; k <= 12; k++) {
+      const tm = cwT0 + cwW * k / 12;
+      add(0.1, lobbyH, 0.22, this.frame, tm, E + 0.06, lobbyYc);
+    }
+    add(cwW, 0.14, 0.24, this.frame, cwMid, E + 0.06, canopyBottom - 0.07);
+    add(cwW, 0.14, 0.24, this.frame, cwMid, E + 0.06, lobbyBase + 0.07);
+    // 两樘玻璃门（双扇）：位于 t=19.5 与 t=25.5
+    for (const tm of [19.5, 25.5]) {
+      const dw = 2.5, dh = 2.5, dy = lobbyBase + dh / 2;
+      add(dw + 0.16, 0.12, 0.26, this.dark, tm, E + 0.1, lobbyBase + dh + 0.06); // 门楣
+      for (const s of [-1, 0, 1]) add(0.1, dh, 0.26, this.dark, tm + s * dw / 2, E + 0.1, dy); // 门框
+      for (const s of [-0.55, 0.55]) add(0.05, 0.95, 0.1, this.trim, tm + s, E + 0.16, lobbyBase + 1.1); // 不锈钢长拉手
+    }
+    // 米黄色挑檐横梁（悬挑，无撑杆）
+    const canopyT0 = 12.6, canopyT1 = 33.0;
+    const canopyW = canopyT1 - canopyT0, canopyMid = (canopyT0 + canopyT1) / 2;
+    const canopyH = 0.85, canopyD = 3.4, canopyOff = E + canopyD / 2 - 0.1;
+    const canopyYc = canopyBottom + canopyH / 2;
+    add(canopyW, canopyH, canopyD, this.cream, canopyMid, canopyOff, canopyYc).name = 'C07-canopy';
+    add(canopyW + 0.1, 0.12, 0.2, this.trim, canopyMid, E + canopyD - 0.1, canopyYc + canopyH / 2 - 0.06); // 檐口白线
+    // 挑檐下橙色装饰托架
+    for (const tm of [15.3, 19.0, 26.6, 30.2]) {
+      add(0.55, 0.5, 0.7, this.orange, tm, E + canopyD - 0.55, canopyBottom - 0.25);
+    }
+    // 两根橙色方柱（落于入口平台上）
+    for (const tm of [15.1, 30.5]) {
+      add(0.9, lobbyH, 0.9, this.orange, tm, E + canopyD - 0.75, lobbyYc).name = 'C07-portal-col';
+    }
+
+    // ---- 右翼窗墙：每层 2 樘白框双扇窗 + 1 樘细竖窗 ----
+    for (let f = 0; f < 5; f++) {
+      const yc = floorBase(f) + 2.0;
+      for (const [tm, ww] of [[34.3, 1.9], [36.4, 1.9]]) {
+        add(ww + 0.26, 2.5 + 0.26, 0.12, this.trim, tm, E + 0.06, yc);
+        add(ww, 2.5, 0.16, this.glass, tm, E + 0.08, yc);
+        add(0.09, 2.5, 0.2, this.trim, tm, E + 0.12, yc);
+        add(ww, 0.09, 0.2, this.trim, tm, E + 0.12, yc + 0.65);
+      }
+      add(0.7 + 0.26, 2.5 + 0.26, 0.12, this.trim, 32.95, E + 0.06, yc);
+      add(0.7, 2.5, 0.16, this.glass, 32.95, E + 0.08, yc);
+    }
+
+    // ---- 通高玻璃楼梯塔（右侧，蓝色反光玻璃 + 橙色层带 + 深灰竖梃，高出屋面）----
+    const tw = 7.0, td = 3.4, th = PLINTH + H + 1.6; // 22.7
+    const twT0 = 37.5, twT1 = twT0 + tw, twMid = (twT0 + twT1) / 2;
+    // 玻璃体（前 + 左右侧）
+    add(tw, th - 0.8, 0.2, this.glass, twMid, E + td, th / 2 + 0.4);
+    add(0.2, th - 0.8, td, this.glass, twT0, E + td / 2, th / 2 + 0.4);
+    add(0.2, th - 0.8, td, this.glass, twT1, E + td / 2, th / 2 + 0.4);
+    // 橙色层带
+    for (const yb of [floorBase(1), floorBase(2), floorBase(3), floorBase(4), PLINTH + H + 0.35]) {
+      add(tw + 0.3, 0.8, 0.22, this.orange, twMid, E + td + 0.02, yb);
+    }
+    add(tw + 0.3, 0.4, td + 0.2, this.roof, twMid, E + td / 2, th - 0.2); // 顶压顶
+    // 竖梃（4 列）
+    for (let k = 0; k <= 4; k++) {
+      add(0.1, th - 0.8, 0.18, this.frame, twT0 + tw * k / 4, E + td + 0.08, th / 2 + 0.4);
+    }
+    // 侧立面横梃
+    for (let f = 1; f < 5; f++) {
+      add(0.22, 0.08, td, this.frame, twT0, E + td / 2, floorBase(f) + 2.0);
+      add(0.22, 0.08, td, this.frame, twT1, E + td / 2, floorBase(f) + 2.0);
+    }
+
+    // ---- 入口右侧广场：蓝底白字院名牌 ----
+    this.buildNameSign(at, 34.9, 7.4);
   }
 
-  buildSign(x, y, z, rotY) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1280;
-    canvas.height = 220;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#eef0f1';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#2f3640';
-    ctx.font = '700 132px "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('创新创业学院', canvas.width / 2, canvas.height / 2 + 6);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const material = new THREE.MeshBasicMaterial({ map: texture });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(15, 2.4), material);
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rotY;
-    this.add(mesh);
+  buildNameSign(at, tm, off) {
+    const [sx, , sz] = at(tm, off);
+    // 沿立面横向摆放（与立面平行）
+    const ux = at(1, 0)[0] - at(0, 0)[0];
+    const uz = at(1, 0)[2] - at(0, 0)[2];
+    const srot = Math.atan2(-uz, ux);
+    // 底座（地面 y=0）+ 蓝条 + 黄条 + 蓝底白字横牌
+    this.box(3.8, 0.35, 0.5, this.dark, sx, 0.175, sz, srot);
+    this.box(3.2, 0.32, 0.42, this.blue, sx, 0.67, sz, srot);
+    this.box(4.0, 0.28, 0.34, this.yellowSign, sx + 0.25, 1.0, sz, srot);
+    // 蓝底白字横牌
+    const tex = makeSignTexture(1024, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#1648c8';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 148px "Microsoft YaHei", "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('创新创业学院', w / 2, h / 2 + 8);
+    });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1 });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.15, 0.14), mat);
+    plate.position.set(sx, 1.75, sz);
+    plate.rotation.y = srot;
+    this.add(plate);
   }
 }
 
