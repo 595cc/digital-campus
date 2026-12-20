@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { entranceLayout } from './SiteLayout.js';
 
-// 体育馆（U01）白模：依据校方 VR 全景「体育馆」场景实景 + 卫星影像重建。
-// 实景构成：主馆（白色四坡顶）＋ 朝广场的弧形玻璃幕墙主入口（挑出钢雨棚、台阶、馆名）
-// ＋ 北侧三层玻璃幕墙附属楼 ＋ 附属楼端部的高耸钟楼（方形塔身、四面钟盘、平顶带天线）。
-// 白模只用白/浅灰墙体 + 灰玻璃 + 浅灰屋面，馆名用 CanvasTexture。
+// 体育馆（U01）写实还原：依据校方 VR「体育馆」实景 + 卫星影像重建。
+// 实景构成：主馆（浅灰四坡顶、米黄石材幕墙框）＋ 朝广场的弧形蓝玻璃幕墙主入口
+// （三层石材网格、顶部枣红大挑檐带、深色钢雨棚、宽石台阶、红色馆名）
+// ＋ 北侧三层玻璃幕墙附属楼 ＋ 附属楼端部高耸钟楼（石材塔身、四面钟盘、平顶带天线）。
 const H_WALL = 15; // 主馆墙高
 const ROOF_RISE = 5; // 四坡顶升起
 const H_ANNEX = 13; // 附属楼高
@@ -18,15 +18,28 @@ export class Tiyu {
     this.meshes = [];
     this.groundFootprints = [];
     this.building = building;
+    this.customFinish = true; // 自带写实材质，跳过统一调色板
 
-    this.wall = new THREE.MeshStandardMaterial({ color: 0xe7e4dd, roughness: 0.92, side: THREE.DoubleSide });
-    this.wallLight = new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.9, side: THREE.DoubleSide });
-    this.trim = new THREE.MeshStandardMaterial({ color: 0xf9f8f5, roughness: 0.85, side: THREE.DoubleSide });
-    this.glass = new THREE.MeshStandardMaterial({ color: 0x97a3a9, roughness: 0.28, metalness: 0.22 });
-    this.darkGlass = new THREE.MeshStandardMaterial({ color: 0x5d6a71, roughness: 0.36, metalness: 0.16 });
-    this.roof = new THREE.MeshStandardMaterial({ color: 0xb4b7b6, roughness: 0.95, side: THREE.DoubleSide });
-    this.base = new THREE.MeshStandardMaterial({ color: 0xbfbeb9, roughness: 0.95, side: THREE.DoubleSide });
-    this.dark = new THREE.MeshStandardMaterial({ color: 0x3d4244, roughness: 0.6 });
+    const mat = (o) => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, ...o });
+    
+    // 米黄石材 / 浅米白线脚 / 蓝玻璃：实景为大块规整石材与镜面蓝玻璃，用干净纯色 + 光照
+    // （1m 周期灰泥贴图在大面米黄墙上会显斑点阵、在分段玻璃上会显竖条纹，均弃用）
+    this.wall = mat({ color: 0xd3c19f, roughness: 0.78, envMapIntensity: 0.42 }); // 米黄石材墙/框
+    this.wallLight = mat({ color: 0xe8dec7, roughness: 0.76, envMapIntensity: 0.45 });
+    this.trim = mat({ color: 0xf0eadb, roughness: 0.74, envMapIntensity: 0.5 }); // 浅米白石材线脚
+    this.glass = new THREE.MeshStandardMaterial({
+      color: 0x3a82c6, roughness: 0.12, metalness: 0.62, envMapIntensity: 6.4, side: THREE.DoubleSide,
+    }); // 镜面蓝玻璃幕墙
+    this.glass.userData.surface = 'glass';
+    this.darkGlass = new THREE.MeshStandardMaterial({
+      color: 0x30608c, roughness: 0.14, metalness: 0.6, envMapIntensity: 5.4, side: THREE.DoubleSide,
+    }); // 底层门窗/雨棚深蓝玻璃
+    this.darkGlass.userData.surface = 'glass';
+    this.roof = mat({ color: 0xb7b9b8, roughness: 0.9, envMapIntensity: 0.35 }); // 浅灰金属屋面（纯色）
+    this.base = mat({ color: 0xa9a7a1, roughness: 0.9, envMapIntensity: 0.35 }); // 灰花岗岩台基/台阶
+    this.crown = mat({ color: 0x9d3f33, roughness: 0.62, envMapIntensity: 0.5 }); // 枣红大挑檐带
+    this.dark = mat({ color: 0x3a4246, roughness: 0.5, metalness: 0.4, envMapIntensity: 2.2 }); // 深灰钢架/窗梃
+    this.frame = mat({ color: 0x47545c, roughness: 0.42, metalness: 0.45, envMapIntensity: 2.4 }); // 幕墙细梃
 
     const fit = fitFootprint(building.polygon, building);
     this.cos = fit.cos;
@@ -67,7 +80,9 @@ export class Tiyu {
   }
 
   box(w, h, d, material, x, y, z, rotY = 0) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (material?.userData?.meterUV) scaleBoxUV(geo, w, h, d);
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     if (material === this.base && Math.abs(y - h / 2) < 1e-5) {
@@ -153,21 +168,38 @@ export class Tiyu {
     const at = (t, off = 0) => [center.x + dx * len * (t - 0.5) + nx * off, center.z + dz * len * (t - 0.5) + nz * off];
     const inset = (t) => 0.5 * (1 - Math.pow(2 * t - 1, 2)); // 入口局部轻微内凹
 
-    // 弧形玻璃幕墙
+    // 弧形蓝色玻璃幕墙
     const N = 12;
     for (let i = 0; i < N; i++) {
       const t = (i + 0.5) / N;
-      const [px, pz] = at(t, .77-inset(t));
+      const [px, pz] = at(t, .77 - inset(t));
       this.box(len / N + 0.1, H_WALL - 1.5, 0.3, this.glass, px, 0.5 + (H_WALL - 1.5) / 2, pz, rot);
-      this.box(0.3, H_WALL - 1.5, 0.5, this.trim, at(i / N, .77-inset(i / N))[0], 0.5 + (H_WALL - 1.5) / 2, at(i / N, .77-inset(i / N))[1], rot);
     }
-    this.box(0.3, H_WALL - 1.5, 0.5, this.trim, at(1, .77-inset(1))[0], 0.5 + (H_WALL - 1.5) / 2, at(1, .77-inset(1))[1], rot);
-    // 幕墙横向分格
-    for (const y of [5.4, 10.2]) {
+    // 幕墙细竖梃（深灰铝框）
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const [px, pz] = at(t, .93 - inset(t));
+      this.box(0.1, H_WALL - 1.5, 0.16, this.frame, px, 0.5 + (H_WALL - 1.5) / 2, pz, rot);
+    }
+    // 米黄石材壁柱：7 根把弧幕墙分成 6 大间
+    for (let k = 0; k <= 6; k++) {
+      const t = k / 6;
+      const [px, pz] = at(t, .84 - inset(t));
+      this.box(0.72, H_WALL - 1.4, 0.74, this.wall, px, 0.5 + (H_WALL - 1.4) / 2, pz, rot);
+    }
+    // 米黄石材横带（三层大格）+ 细横梃
+    for (const y of [5.3, 9.9]) {
+      for (let k = 0; k < 6; k++) {
+        const t = (k + 0.5) / 6;
+        const [px, pz] = at(t, .86 - inset(t));
+        this.box(len / 6 + 0.12, 0.58, 0.68, this.wallLight, px, y, pz, rot);
+      }
+    }
+    for (const y of [2.9, 7.6, 12.3]) {
       for (let i = 0; i < N; i++) {
         const t = (i + 0.5) / N;
-        const [px, pz] = at(t, .89-inset(t));
-        this.box(len / N + 0.1, 0.35, 0.42, this.trim, px, y, pz, rot);
+        const [px, pz] = at(t, .92 - inset(t));
+        this.box(len / N + 0.1, 0.1, 0.2, this.frame, px, y, pz, rot);
       }
     }
     // 立面顶部石材横带 + 两端砖墩
@@ -191,19 +223,19 @@ export class Tiyu {
     const canopyW = len * 0.78;
     const canopyD = 5.4;
     const [cx, cz] = at(0.5, canopyD / 2 + 1.2);
-    const canopy = this.box(canopyW, 0.21, canopyD, this.glass, cx, 6.6, cz, rot);
+    const canopy = this.box(canopyW, 0.21, canopyD, this.darkGlass, cx, 6.6, cz, rot);
     for (let i=0;i<=12;i++){
       const [x,z]=at(.11+.78*i/12,canopyD/2+1.2);
       this.box(.15,.31,canopyD,this.dark,x,6.35,z,rot);
     }
-    // The red crown and cream ribs are visible from the lake.
-    for (let i=0;i<=16;i++) {
-      const [x,z]=at(i/16,.85);
-      this.box(.16,1.08,2.4,this.trim,x,17.14,z,rot);
+    // 顶部枣红大挑檐带 + 米黄石材格栅肋 + 浅色压顶（临湖可见）
+    for (let i = 0; i <= 16; i++) {
+      const [x, z] = at(i / 16, .85);
+      this.box(.18, 1.1, 2.5, this.wallLight, x, 17.66, z, rot);
     }
-    for (const [y,h,m] of [[15.41,1.29,this.wall],[17.55,.24,this.trim]]) {
-      const [x,z]=at(.5,.85);
-      this.box(len+.4,h,2.5,m,x,y,z,rot);
+    for (const [y, h, d, m] of [[16.35, 1.45, 2.7, this.crown], [18.34, .28, 2.9, this.trim]]) {
+      const [x, z] = at(.5, .85);
+      this.box(len + .4, h, d, m, x, y, z, rot);
     }
     canopy.rotation.z = 0;
     const [e1x, e1z] = at(0.5 - 0.3, canopyD + 1.0);
@@ -217,7 +249,7 @@ export class Tiyu {
       const sz = ez - bz;
       const sy = 6.4 - (PLATFORM + 0.2);
       const L = Math.hypot(sx, sz, sy);
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.3, L, 0.3), this.trim);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, L, 0.16), this.frame);
       strut.position.set((ex + bx) / 2, PLATFORM + 0.2 + sy / 2, (ez + bz) / 2);
       strut.rotation.y = Math.atan2(-sz, sx);
       strut.rotation.z = Math.atan2(sy, Math.hypot(sx, sz)) - Math.PI / 2;
@@ -275,9 +307,18 @@ export class Tiyu {
     // 女儿墙 + 屋面
     this.box(w + 0.6, 1.1, 0.6, this.trim, cx, 0.5 + H_ANNEX + 0.55, cz + d / 2);
     this.box(w + 0.6, 1.1, 0.6, this.trim, cx, 0.5 + H_ANNEX + 0.55, cz - d / 2);
-    this.box(0.6, 1.1, d + 0.6, this.trim, cx - w / 2, 0.5 + H_ANNEX + 0.55, cz);
+    this.box(0.6, 1.1, d + 0.6, this.trim, cx, 0.5 + H_ANNEX + 0.55, cz);
     this.box(0.6, 1.1, d + 0.6, this.trim, cx + w / 2, 0.5 + H_ANNEX + 0.55, cz);
     this.box(w - 0.4, 0.25, d - 0.4, this.roof, cx, 0.5 + H_ANNEX + 0.15, cz);
+    // 幕墙深灰细梃（西/北立面竖向分格）
+    for (let i = 0; i <= bays; i++) {
+      const v = cz - d / 2 + (d * i) / bays;
+      this.box(0.14, H_ANNEX - 1.4, 0.14, this.frame, cx - w / 2 - 0.12, 0.5 + (H_ANNEX - 1.4) / 2, v);
+    }
+    for (let i = 0; i <= baysN; i++) {
+      const u = cx - w / 2 + (w * i) / baysN;
+      this.box(0.14, H_ANNEX - 1.4, 0.14, this.frame, u, 0.5 + (H_ANNEX - 1.4) / 2, cz - d / 2 - 0.12);
+    }
   }
 
   // 钟楼：方形塔身 + 四面钟盘 + 平顶压顶 + 天线 + 竖向窗带
@@ -319,6 +360,19 @@ export class Tiyu {
       this.box(0.7, 0.1, 0.06, this.dark, px + fx * 0.12, cy, pz + fz * 0.12, rotY);
     }
   }
+}
+
+function scaleBoxUV(geo, w, h, d) {
+  const uv = geo.attributes.uv;
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
+  for (let f = 0; f < 6; f++) {
+    const [du, dv] = faces[f];
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * du, uv.getY(i) * dv);
+    }
+  }
+  uv.needsUpdate = true;
 }
 
 function centroid(pts) {
