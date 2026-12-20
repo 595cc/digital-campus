@@ -1,13 +1,20 @@
 import * as THREE from 'three';
+import {
+  glassSurface, windowGlassSurface, plasterSurface, meshScreenSurface, pvTexture, makeSignTexture,
+} from './FacadeTextures.js';
 
-// 图书馆（U14）：白模阶段，按三张实景照片（正面立面 / 西北航拍 / 东北航拍）还原
-// 平面：西侧为近 150° 的深月牙弧形阅览体量（5 层），东侧为两栋近似平行、端部拼接的 8 层矩形楼，
-// 圆形玻璃中庭嵌在两楼拼接处并凸出东立面；弧形底层深凹、少量立柱，正面中部为金色格栅展馆入口。
+// 图书馆（U14）还原版：依据官方 3 张实景照片 + 校方 VR「图书馆」视角重建。
+// 平面：西侧为近 150° 的深月牙弧形阅览体量（5 层），外层为银灰竖肋金属网幕墙（细密格栅 +
+// 水平楼层带），正面北段为通高蓝色反射玻璃幕墙（白色横带/明框），顶部一圈深蓝玻璃带；
+// 正面中部 2–4 层为金色竖向格栅发光幕墙；东侧为两栋近似平行、端部拼接的 8 层矩形楼（暖褐/浅米石材），
+// 拼接处嵌圆形玻璃中庭（陶土色鼓身 + 金色百叶环带 + 放射肋玻璃穹顶）；弧形底层深凹玻璃幕墙 + 立柱，
+// 主入口门头挂黑底金字「党建展馆」匾。材质：FacadeTextures 程序化 PBR 贴图组。
 export class Library {
   constructor(building) {
     this.group = new THREE.Group();
     this.meshes = [];
     this.building = building;
+    this.customFinish = true; // 自带写实材质，跳过统一调色板
 
     // 弧形主体：按 OSM 西侧轮廓拟合（圆心在东，弧面朝西南，深月牙）
     this.cx = 152.6;
@@ -17,31 +24,77 @@ export class Library {
     this.angleStart = (122 * Math.PI) / 180;
     this.angleEnd = (269 * Math.PI) / 180;
 
-    this.white = new THREE.MeshStandardMaterial({ color: 0xdedcd6, roughness: 0.9 });
-    this.light = new THREE.MeshStandardMaterial({ color: 0xeae8e2, roughness: 0.9 });
-    this.glass = new THREE.MeshStandardMaterial({ color: 0x9db4bd, roughness: 0.3, metalness: 0.15 });
-    this.darkGlass = new THREE.MeshStandardMaterial({ color: 0x5b7079, roughness: 0.32, metalness: 0.2 });
-    this.coreGlass = new THREE.MeshStandardMaterial({ color: 0x7f9aa3, roughness: 0.28, metalness: 0.2 });
-    // 正面左侧大面蓝色玻璃幕墙
-    this.curtainGlass = new THREE.MeshStandardMaterial({ color: 0x4d7f97, roughness: 0.2, metalness: 0.3 });
-    this.dark = new THREE.MeshStandardMaterial({ color: 0x7d878d, roughness: 0.6 });
-    this.warm = new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 0.9 });
-    this.brick = new THREE.MeshStandardMaterial({ color: 0xb98d72, roughness: 0.85 });
-    this.gold = new THREE.MeshStandardMaterial({ color: 0xc7ab74, roughness: 0.65, metalness: 0.25 });
-    this.window = new THREE.MeshStandardMaterial({ color: 0x5f707a, roughness: 0.5 });
-    this.solar = new THREE.MeshStandardMaterial({ color: 0x4f5a61, roughness: 0.6 });
+    // 程序化 PBR 贴图组（颜色 + 粗糙度 + 凹凸）
+    const stoneSet = plasterSurface({ base: '#c9b294', seed: 103, rough: 0.86 });
+    const stoneLightSet = plasterSurface({ base: '#d4c8b6', seed: 105, rough: 0.86 });
+    const lightSet = plasterSurface({ base: '#e9e6df', seed: 107, rough: 0.8, streak: 'rgba(80,74,62,0.05)' });
+    const roofSet = plasterSurface({ base: '#b9b8b2', seed: 109, rough: 0.92 });
+    const screenSet = meshScreenSurface({});
+    const curtainSet = glassSurface({});
+    const big = (set, rx, ry) => {
+      for (const t of [set.map, set.roughnessMap]) {
+        if (!t) continue;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(rx, ry);
+      }
+      return set;
+    };
+    const winSet = windowGlassSurface({ seed: 31, top: '#8ea6bc', mid: '#56738b', bottom: '#334b5e' });
+    // 弧形大面（挤出体 UV 以米计）用低重复率的大尺度玻璃贴图，避免每米一小块重复花纹
+    const bigCurtain = big(glassSurface({ seed: 51 }), 1 / 26, 1 / 14);
+    const bigDark = big(glassSurface({ seed: 55 }), 1 / 44, 1 / 6);
+    const bigLow = big(windowGlassSurface({ seed: 29, top: '#7b96ab', mid: '#4a6478', bottom: '#2e4254' }), 1 / 32, 1 / 7);
+    const mat = (o) => new THREE.MeshStandardMaterial({
+      roughness: 1, metalness: 0, side: THREE.DoubleSide, ...o,
+    });
+
+    this.screen = mat({ ...screenSet, metalness: 0.5, envMapIntensity: 2.8 }); // 弧形主体金属网幕墙
+    this.fin = mat({ color: 0xb6b9ba, roughness: 0.32, metalness: 0.55, envMapIntensity: 3.2 }); // 外层细竖肋
+    this.white = mat({ ...lightSet, envMapIntensity: 0.45 }); // 立柱、连接体
+    this.light = mat({ ...lightSet, envMapIntensity: 0.5 }); // 白色横带 / 边框 / 台阶 / 塔楼
+    this.glass = new THREE.MeshStandardMaterial({
+      ...curtainSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.2, side: THREE.DoubleSide,
+    }); // 穹顶玻璃
+    this.glass.userData.surface = 'glass';
+    this.darkGlass = new THREE.MeshStandardMaterial({
+      ...bigDark, color: 0x9db6cc, roughness: 1.0, metalness: 0.6, envMapIntensity: 5.8, side: THREE.DoubleSide,
+    }); // 顶部深蓝玻璃带
+    this.darkGlass.userData.surface = 'glass';
+    this.lowGlass = new THREE.MeshStandardMaterial({
+      ...bigLow, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.0, side: THREE.DoubleSide,
+    }); // 首层内退玻璃幕墙
+    this.lowGlass.userData.surface = 'glass';
+    this.coreGlass = new THREE.MeshStandardMaterial({
+      ...curtainSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.2, side: THREE.DoubleSide,
+    }); // 竖井蓝玻璃
+    this.coreGlass.userData.surface = 'glass';
+    this.curtainGlass = new THREE.MeshStandardMaterial({
+      ...bigCurtain, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.5, side: THREE.DoubleSide,
+    }); // 正面左侧大面蓝色玻璃幕墙
+    this.curtainGlass.userData.surface = 'glass';
+    this.dark = mat({ color: 0x5a6166, roughness: 0.5, metalness: 0.3, envMapIntensity: 2.2 });
+    this.warm = mat({ ...lightSet, color: 0xd9cdbb, envMapIntensity: 0.45 });
+    this.brick = mat({ ...stoneSet, color: 0xcf9e7e, envMapIntensity: 0.45 }); // 陶土色鼓身
+    this.gold = mat({ color: 0xd4ae66, roughness: 0.32, metalness: 0.65, envMapIntensity: 3.6 }); // 金色格栅/百叶
+    this.window = new THREE.MeshStandardMaterial({
+      ...winSet, roughness: 1.0, metalness: 0.5, envMapIntensity: 4.6, side: THREE.DoubleSide,
+    });
+    this.window.userData.surface = 'glass';
+    this.solar = mat({ map: pvTexture({}), roughness: 0.28, metalness: 0.45, envMapIntensity: 3.2 });
     // 幕墙金属接缝、深色竖梃
-    this.meshSeam = new THREE.MeshStandardMaterial({ color: 0xaeb0aa, roughness: 0.9 });
-    this.seam = new THREE.MeshStandardMaterial({ color: 0x7d8487, roughness: 0.65 });
+    this.meshSeam = mat({ ...lightSet, envMapIntensity: 0.5 });
+    this.seam = mat({ color: 0x8a8d8c, roughness: 0.5, metalness: 0.35, envMapIntensity: 2.4 });
     // 两栋矩形楼：北楼暖褐色石材，南楼浅米色石材
-    this.stone = new THREE.MeshStandardMaterial({ color: 0xc8b097, roughness: 0.95 });
-    this.stoneLight = new THREE.MeshStandardMaterial({ color: 0xd2c5b3, roughness: 0.95 });
+    this.stone = mat({ ...stoneSet, envMapIntensity: 0.45 });
+    this.stoneLight = mat({ ...stoneLightSet, envMapIntensity: 0.45 });
+    this.roofMat = mat({ ...roofSet, envMapIntensity: 0.35 });
     // 金色格栅背后的暖光衬板
     this.glow = new THREE.MeshStandardMaterial({
       color: 0xd8a75c,
       emissive: 0x9a5f1c,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.55,
       roughness: 0.85,
+      side: THREE.DoubleSide,
     });
 
     this.buildPlinth();
@@ -117,7 +170,7 @@ export class Library {
     const { rOuter, rInner } = this;
 
     // 底层通高玻璃幕墙（实景中入口层接近两层高，退进 3.6m）
-    this.ring(rInner + 0.5, rOuter - 3.6, 1.2, 7.8, this.darkGlass);
+    this.ring(rInner + 0.5, rOuter - 3.6, 1.2, 7.8, this.lowGlass);
 
     // 玻璃幕墙竖梃与中横带
     const mullionCount = 34;
@@ -160,8 +213,8 @@ export class Library {
     // 底部白色收边带
     this.ring(rInner, rOuter + 0.15, 7.55, 7.8, this.light);
 
-    // 主体（格栅幕墙段）
-    this.ring(rInner, rOuter, 7.8, 20.6, this.glass);
+    // 主体（竖肋金属网幕墙段）
+    this.ring(rInner, rOuter, 7.8, 20.6, this.screen);
 
     // 顶层通高玻璃带
     this.ring(rInner, rOuter - 0.5, 20.6, 23.6, this.darkGlass);
@@ -259,11 +312,22 @@ export class Library {
     const length = (this.angleEnd - this.angleStart) * (this.rOuter + 0.3);
     const count = Math.round(length / 0.5);
     const geometry = new THREE.BoxGeometry(0.14, 12.8, 0.14);
-    const instance = new THREE.InstancedMesh(geometry, this.white, count);
+    const instance = new THREE.InstancedMesh(geometry, this.fin, count);
     const dummy = new THREE.Object3D();
 
+    const bay0 = (204 * Math.PI) / 180;
+    const bay1 = (239 * Math.PI) / 180;
     for (let i = 0; i < count; i++) {
       const angle = this.angleStart + (this.angleEnd - this.angleStart) * (i / (count - 1));
+      // 正面蓝色玻璃幕墙段（已由 buildArcGlassBay 盖面）不布细肋
+      if (angle > bay0 && angle < bay1) {
+        dummy.scale.set(0.0001, 0.0001, 0.0001);
+        dummy.position.set(this.cx, -50, this.cz);
+        dummy.updateMatrix();
+        instance.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+      dummy.scale.set(1, 1, 1);
       dummy.position.set(
         this.cx + Math.cos(angle) * (this.rOuter + 0.32),
         7.8 + 6.4,
@@ -326,11 +390,15 @@ export class Library {
     const x = 129;
     const z = -424;
 
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(10, 26, 9), this.light);
+    const towerGeo = new THREE.BoxGeometry(10, 26, 9);
+    scaleBoxUV(towerGeo, 10, 26, 9);
+    const tower = new THREE.Mesh(towerGeo, this.light);
     tower.position.set(x, 1.2 + 13, z);
     this.add(tower);
 
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.5, 9.6), this.light);
+    const capGeo = new THREE.BoxGeometry(10.6, 0.5, 9.6);
+    scaleBoxUV(capGeo, 10.6, 0.5, 9.6);
+    const cap = new THREE.Mesh(capGeo, this.light);
     cap.position.set(x, 27.45, z);
     this.add(cap);
 
@@ -359,7 +427,7 @@ export class Library {
 
   // 中部庭院填实：月牙内圈与两栋矩形楼之间不是空地，用三层高的低屋面连接成整栋
   buildCourtyardInfill() {
-    const deck = new THREE.MeshStandardMaterial({ color: 0x89979e, roughness: 0.8 });
+    const deck = this.roofMat;
     const shape = new THREE.Shape();
     const segments = 96;
 
@@ -547,16 +615,22 @@ export class Library {
     const joint = new THREE.Group();
     joint.position.set(160.5, 0, -387.4);
     joint.rotation.y = -0.42;
-    const jointBody = new THREE.Mesh(new THREE.BoxGeometry(16, 30, 8), this.stoneLight);
+    const jointGeo = new THREE.BoxGeometry(16, 30, 8);
+    scaleBoxUV(jointGeo, 16, 30, 8);
+    const jointBody = new THREE.Mesh(jointGeo, this.stoneLight);
     jointBody.position.y = 1.2 + 15;
     joint.add(this.track(jointBody));
-    const jointCap = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.5, 8.6), this.light);
+    const jointCapGeo = new THREE.BoxGeometry(16.6, 0.5, 8.6);
+    scaleBoxUV(jointCapGeo, 16.6, 0.5, 8.6);
+    const jointCap = new THREE.Mesh(jointCapGeo, this.light);
     jointCap.position.y = 1.2 + 30.25;
     joint.add(this.track(jointCap));
     this.group.add(joint);
 
     // 弧形南端与南楼的连接体
-    const link = new THREE.Mesh(new THREE.BoxGeometry(8, 23, 10), this.white);
+    const linkGeo = new THREE.BoxGeometry(8, 23, 10);
+    scaleBoxUV(linkGeo, 8, 23, 10);
+    const link = new THREE.Mesh(linkGeo, this.white);
     link.position.set(132, 1.2 + 11.5, -347);
     link.rotation.y = 0.15;
     this.add(link);
@@ -572,11 +646,15 @@ export class Library {
     group.position.set(x, 0, z);
     group.rotation.y = rotation;
 
-    const shell = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), body);
+    const shellGeo = new THREE.BoxGeometry(w, height, d);
+    scaleBoxUV(shellGeo, w, height, d);
+    const shell = new THREE.Mesh(shellGeo, body);
     shell.position.y = 1.2 + height / 2;
     group.add(this.track(shell));
 
-    const roofCap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.5, d + 0.6), cap);
+    const roofGeo = new THREE.BoxGeometry(w + 0.6, 0.5, d + 0.6);
+    scaleBoxUV(roofGeo, w + 0.6, 0.5, d + 0.6);
+    const roofCap = new THREE.Mesh(roofGeo, cap);
     roofCap.position.y = 1.2 + height + 0.25;
     group.add(this.track(roofCap));
 
@@ -682,24 +760,28 @@ export class Library {
 
   // 主入口：金色穿孔格栅墙 + 深色玻璃门厅 + 雨棚与台阶
   buildEntrance() {
-    const a0 = (168 * Math.PI) / 180;
-    const a1 = (200 * Math.PI) / 180;
-    const screenTop = 7.3;
+    // 2–4 层金色竖向格栅发光幕墙（实拍在主入口正上方一整片，宽约 28m，高 7.8–20.6）
+    const a0 = (166 * Math.PI) / 180;
+    const a1 = (198 * Math.PI) / 180;
+    const gy0 = 7.8;
+    const gy1 = 20.6;
+    const { rOuter } = this;
 
-    // 暖光衬板：透过金色格栅形成实景中的橙色光晕
-    this.ring(46.85, 47.0, 1.2, screenTop, this.glow, 40, a0, a1);
+    // 暖光衬板：透过金色格栅形成实景中的橙金光晕
+    this.ring(rOuter + 0.02, rOuter + 0.12, gy0, gy1, this.glow, 48, a0, a1);
 
-    // 竖向金色扁钢
-    const barCount = 24;
-    const barGeometry = new THREE.BoxGeometry(0.1, screenTop - 1.45, 0.28);
+    // 竖向金色扁钢（约 0.55m 一根）
+    const arcLen = (a1 - a0) * (rOuter + 0.48);
+    const barCount = Math.round(arcLen / 0.55);
+    const barGeometry = new THREE.BoxGeometry(0.1, gy1 - gy0, 0.3);
     const bars = new THREE.InstancedMesh(barGeometry, this.gold, barCount);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < barCount; i++) {
       const angle = a0 + ((a1 - a0) * (i + 0.5)) / barCount;
       dummy.position.set(
-        this.cx + Math.cos(angle) * 47.4,
-        (1.45 + screenTop) / 2,
-        this.cz + Math.sin(angle) * 47.4
+        this.cx + Math.cos(angle) * (rOuter + 0.5),
+        (gy0 + gy1) / 2,
+        this.cz + Math.sin(angle) * (rOuter + 0.5)
       );
       dummy.rotation.set(0, Math.PI / 2 - angle, 0);
       dummy.updateMatrix();
@@ -711,37 +793,61 @@ export class Library {
     this.group.add(bars);
     this.meshes.push(bars);
 
-    // 两端立杆与横向扁钢
-    for (const angle of [a0 + 0.02, a1 - 0.02]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, screenTop - 1.45, 0.5), this.gold);
+    // 两端立杆与各层横向扁钢
+    for (const angle of [a0 + 0.015, a1 - 0.015]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, gy1 - gy0, 0.6), this.gold);
       post.position.set(
-        this.cx + Math.cos(angle) * 47.4,
-        (1.45 + screenTop) / 2,
-        this.cz + Math.sin(angle) * 47.4
+        this.cx + Math.cos(angle) * (rOuter + 0.5),
+        (gy0 + gy1) / 2,
+        this.cz + Math.sin(angle) * (rOuter + 0.5)
       );
       post.rotation.y = Math.PI / 2 - angle;
       this.add(post);
     }
-    for (let y = 2.2; y < screenTop - 0.1; y += 0.75) {
-      this.ring(47.28, 47.52, y, y + 0.09, this.gold, 40, a0, a1);
+    for (const y of [gy0 + 0.14, 10.36, 12.92, 15.48, 18.04, gy1 - 0.14]) {
+      this.ring(rOuter + 0.36, rOuter + 0.64, y - 0.11, y + 0.12, this.gold, 48, a0, a1);
     }
-    this.ring(46.85, 47.6, 1.2, 1.45, this.gold, 40, a0, a1);
 
-    // 中部入口：深色门洞 + 玻璃门
+    // 中部入口：与首层玻璃幕墙同一平面（r=46.4）的深色门洞 + 玻璃门，不再凸出在幕墙外
     const pa0 = (180.6 * Math.PI) / 180;
     const pa1 = (189.4 * Math.PI) / 180;
-    this.ring(47.4, 47.62, 1.2, 5.6, this.dark, 18, pa0, pa1);
-    this.ring(47.62, 47.68, 1.2, 5.3, this.darkGlass, 18, pa0, pa1);
+    this.ring(46.26, 46.44, 1.2, 5.6, this.dark, 18, pa0, pa1);
+    this.ring(46.44, 46.52, 1.2, 5.3, this.lowGlass, 18, pa0, pa1);
     for (const angle of [(183.5 * Math.PI) / 180, (186.5 * Math.PI) / 180]) {
       const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.12, 4.1, 0.14), this.dark);
       mullion.position.set(
-        this.cx + Math.cos(angle) * 47.72,
+        this.cx + Math.cos(angle) * 46.56,
         1.2 + 2.05,
-        this.cz + Math.sin(angle) * 47.72
+        this.cz + Math.sin(angle) * 46.56
       );
       mullion.rotation.y = Math.PI / 2 - angle;
       this.add(mullion);
     }
+
+    // 门头黑底金字匾「党建展馆」
+    const plaque = makeSignTexture(768, 176, (ctx, w, h) => {
+      ctx.fillStyle = '#1c1d1f';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#b99a58';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(9, 9, w - 18, h - 18);
+      ctx.fillStyle = '#e3c681';
+      ctx.font = '800 112px "Microsoft YaHei", "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('党建展馆', w / 2, h / 2 + 6);
+    });
+    const pMat = new THREE.MeshBasicMaterial({ map: plaque, side: THREE.DoubleSide });
+    const pAngle = (185 * Math.PI) / 180;
+    const pMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.1), pMat);
+    pMesh.position.set(
+      this.cx + Math.cos(pAngle) * 46.78,
+      6.25,
+      this.cz + Math.sin(pAngle) * 46.78
+    );
+    pMesh.rotation.y = Math.PI / 2 - pAngle;
+    this.add(pMesh);
+    pMesh.castShadow = false;
 
     // 台阶：由基座顶面逐级降至广场
     this.ring(50.0, 51.6, 0, 1.2, this.light, 24, a0 + 0.03, a1 - 0.03);
@@ -783,7 +889,7 @@ export class Library {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 12.2), material);
     sign.position.set(
       this.cx + Math.cos(angle) * 50.62,
-      15.6,
+      17.9,
       this.cz + Math.sin(angle) * 50.62
     );
     sign.rotation.y = Math.PI / 2 - angle;
@@ -818,4 +924,18 @@ export class Library {
       this.add(unit);
     }
   }
+}
+
+// BoxGeometry 每面 UV 0..1 换算成米（贴图为 1m 一铺），避免大墙面贴图被整面拉伸
+function scaleBoxUV(geo, w, h, d) {
+  const uv = geo.attributes.uv;
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
+  for (let f = 0; f < 6; f++) {
+    const [du, dv] = faces[f];
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * du, uv.getY(i) * dv);
+    }
+  }
+  uv.needsUpdate = true;
 }

@@ -273,6 +273,54 @@ export function windowGlassSurface({
   return { map, roughnessMap };
 }
 
+// 金属竖向格栅/穿孔网幕墙（图书馆弧形主体）：细密竖向百叶条 + 水平楼层分缝带 + 轻微色差
+export function meshScreenSurface({
+  size = 512, seed = 71, cols = 64, rows = 8,
+  base = '#b3b1aa', dark = '#6e6e69', band = '#8e8d87',
+} = {}) {
+  return surfaceSet(size, (m, r, b, w, h) => {
+    const rand = rng(seed);
+    m.fillStyle = base; m.fillRect(0, 0, w, h);
+    const rv = 128; r.fillStyle = `rgb(${rv},${rv},${rv})`; r.fillRect(0, 0, w, h);
+    b.fillStyle = '#808080'; b.fillRect(0, 0, w, h);
+    const cw = w / cols;
+    // 每根竖肋：左侧受光、右侧阴影，形成立体条感
+    for (let i = 0; i < cols; i++) {
+      const x = i * cw;
+      const shade = 0.82 + rand() * 0.3;
+      m.fillStyle = `rgba(255,252,240,${0.06 * shade})`;
+      m.fillRect(x, 0, cw * 0.55, h);
+      m.fillStyle = dark;
+      m.globalAlpha = 0.42 + rand() * 0.25;
+      m.fillRect(x + cw * 0.62, 0, cw * 0.36, h);
+      m.globalAlpha = 1;
+      // 凹凸：肋凸缝凹
+      b.fillStyle = '#d8d8d8'; b.fillRect(x, 0, cw * 0.6, h);
+      b.fillStyle = '#3a3a3a'; b.fillRect(x + cw * 0.62, 0, cw * 0.36, h);
+      // 粗糙度：金属肋面较光滑，缝隙粗糙
+      r.fillStyle = '#5c5c5c'; r.fillRect(x, 0, cw * 0.6, h);
+      r.fillStyle = '#b8b8b8'; r.fillRect(x + cw * 0.62, 0, cw * 0.36, h);
+    }
+    // 水平楼层分缝带 + 每层板边阴影
+    const bh = h / rows;
+    for (let j = 0; j < rows; j++) {
+      const y = j * bh;
+      m.fillStyle = band; m.globalAlpha = 0.9; m.fillRect(0, y, w, bh * 0.11); m.globalAlpha = 1;
+      m.fillStyle = 'rgba(30,30,28,0.35)'; m.fillRect(0, y + bh * 0.11, w, bh * 0.045);
+      b.fillStyle = '#c8c8c8'; b.fillRect(0, y, w, bh * 0.11);
+      r.fillStyle = '#d0d0d0'; r.fillRect(0, y, w, bh * 0.11);
+    }
+    // 整面轻微污渍
+    for (let i = 0; i < 10; i++) {
+      const x = rand() * w; const y = rand() * h; const rr = 40 + rand() * 80;
+      const g = m.createRadialGradient(x, y, 0, x, y, rr);
+      g.addColorStop(0, 'rgba(60,58,52,0.06)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      m.fillStyle = g; m.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+  });
+}
+
 // 兼容旧调用：只要颜色图
 export function glassTexture(opts = {}) {
   return glassSurface(opts).map;
