@@ -113,7 +113,9 @@ const effects = {
     totalEmissiveRadiance += uNight * step(.45,k) * vec3(1.1,.59,.22)*(.33+.7*k);
   `,
   grass: `
-    diffuseColor.rgb *= .73+.33*grain(siteP.xz*.11)+.15*grain(siteP.xz*.84)+.065*grain(siteP.xz*6.);
+    diffuseColor.rgb *= .76+.30*grain(siteP.xz*.11)+.14*grain(siteP.xz*.84)+.065*grain(siteP.xz*6.);
+    float patchy = grain(siteP.xz*.027);
+    diffuseColor.rgb *= vec3(1.+.07*patchy, 1.+.03*patchy, 1.-.06*patchy);
   `,
   asphalt: `
     float aggregate=grain(siteP.xz*18.);

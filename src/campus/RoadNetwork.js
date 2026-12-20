@@ -74,5 +74,54 @@ export class RoadNetwork {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.96, side: THREE.DoubleSide }));
       mesh.name = name; mesh.receiveShadow = true; this.group.add(mesh);
     }
+    this.addMarkings();
+  }
+
+  // 车行道白色虚线中线：沿中心线每 2.6m 线段 + 4.4m 间隔，非环路段两端各让 9m 避开路口。
+  addMarkings() {
+    const positions = [];
+    const dash = 2.6, gap = 4.4, trim = 9, halfW = 0.075;
+    const y = i => heightAt(...i) + MING_LAKE.roadLift + 0.018;
+    for (const road of this.roads) {
+      if (!(road.width >= 6.5) || road.points.length < 2) continue;
+      const pts = road.points;
+      const closed = pts.length > 2 && Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]) < 0.5;
+      const poly = closed ? pts.slice(0, -1) : pts;
+      const segs = [];
+      let total = 0;
+      const n = closed ? poly.length : poly.length - 1;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 1e-6) continue;
+        segs.push({ a, b, len, s0: total, ux: (b[0] - a[0]) / len, uz: (b[1] - a[1]) / len });
+        total += len;
+      }
+      if (total < 2 * trim + 6) continue;
+      const at = s => {
+        const g = segs.find(g => s <= g.s0 + g.len) || segs.at(-1);
+        const t = s - g.s0;
+        return { x: g.a[0] + g.ux * t, z: g.a[1] + g.uz * t, ux: g.ux, uz: g.uz };
+      };
+      for (let s = closed ? 1 : trim; s + dash <= (closed ? total : total - trim); s += dash + gap) {
+        const p = at(s), q = at(s + dash);
+        // 取起终点法线平均（虚线仅 2.6m，弯道内近似平行）
+        const nx = -(p.uz + q.uz), nz = p.ux + q.ux;
+        const nl = Math.hypot(nx, nz) || 1;
+        const ox = nx / nl * halfW, oz = nz / nl * halfW;
+        const v = [
+          [p.x + ox, p.z + oz], [q.x + ox, q.z + oz], [q.x - ox, q.z - oz],
+          [p.x + ox, p.z + oz], [q.x - ox, q.z - oz], [p.x - ox, p.z - oz],
+        ];
+        for (const [px, pz] of v) positions.push(px, y([px, pz]), pz);
+      }
+    }
+    if (!positions.length) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    const material = new THREE.MeshStandardMaterial({ color: 0xe9e7dc, roughness: 0.82, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'road-markings'; mesh.receiveShadow = true; this.group.add(mesh);
   }
 }

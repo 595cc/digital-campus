@@ -4,7 +4,7 @@ export const COLORS = {
   ground: 0xf7f4ec,
   campusGround: 0xd8ccba,
   boundary: 0x9d987c,
-  roads: 0x6c747a,
+  roads: 0x646b70,
   water: 0x286a64,
   trackApron: 0x538791,
   trackSurface: 0xb14435,

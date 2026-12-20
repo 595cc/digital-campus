@@ -115,7 +115,7 @@ function exteriorTrees(scene, landscape) {
     if (!groups.has(key))groups.set(key,[]);
     groups.get(key).push(t);
   }
-  const leaf=new THREE.IcosahedronGeometry(1,0);
+  const leaf=new THREE.SphereGeometry(1,7,5);
   const shade=[];
   for(let i=0;i<leaf.attributes.position.count;i++){
     const v=.78+.32*leaf.attributes.position.getY(i);

@@ -35,17 +35,17 @@ export class Greenery {
       for(let k=0;k<steps;k++){const p=point(k/steps,0.19),q=point((k+1)/steps,0.19),r=point((k+1)/steps,0.13),s=point(k/steps,0.13);positions.push(...p,...q,...r,...p,...r,...s);}
     }
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.computeVertexNormals();
-    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:COLORS.lawn,roughness:1,side:THREE.DoubleSide}));mesh.name='greenery-soil';mesh.receiveShadow=true;this.group.add(mesh);
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:0x7d6c52,roughness:1,side:THREE.DoubleSide}));mesh.name='greenery-soil';mesh.receiveShadow=true;this.group.add(mesh);
   }
 
   addTrees(input) {
     this.treeLayout=createTreeLayout(input,this.constraints);this.treePoses=[];
     const coniferCrown=canopy(true), broadleafCrown=canopy(false);
-    const crownMaterial=new THREE.MeshStandardMaterial({roughness:1,vertexColors:true}),trunkMaterial=new THREE.MeshStandardMaterial({color:0x694e36,roughness:1});
+    const crownMaterial=new THREE.MeshStandardMaterial({roughness:1,vertexColors:true}),trunkMaterial=new THREE.MeshStandardMaterial({color:0x5f4535,roughness:1});
     const matrix=new THREE.Matrix4(),position=new THREE.Vector3(),scale=new THREE.Vector3(),quaternion=new THREE.Quaternion(),color=new THREE.Color(),axis=new THREE.Vector3(0,1,0);
     for(const [kind,conifer,crown,height]of [['conifer',true,coniferCrown,2.4],['broadleaf',false,broadleafCrown,4.4]]){
       const trees=this.treeLayout.trees.filter(t=>(t.conifer && t.sourceIndex%4===0)===conifer);
-      const trunk=new THREE.CylinderGeometry(0.3,conifer?0.42:0.45,height,5).translate(0,height/2,0);
+      const trunk=new THREE.CylinderGeometry(0.3,conifer?0.42:0.48,height,8).translate(0,height/2,0);
       const crownMesh=new THREE.InstancedMesh(crown,crownMaterial,trees.length),trunkMesh=new THREE.InstancedMesh(trunk,trunkMaterial,trees.length);
       crownMesh.name='tree-'+kind+'-crown';trunkMesh.name='tree-'+kind+'-trunk';
       crownMesh.castShadow=true;crownMesh.receiveShadow=true;trunkMesh.castShadow=true;trunkMesh.receiveShadow=true;
