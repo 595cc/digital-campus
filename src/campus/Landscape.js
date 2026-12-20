@@ -118,9 +118,9 @@ export class Landscape {
     this.roadNetwork.addEdges(portals);
     addPedestrianDetails(this,walks);
     this.addLawns(campus);
-    this.addTrees();
-    // 路侧绿化方案（行道树逐路树种 + 绿篱/灌木位置），先算位置，供检查与本轮绿化落地使用。
+    // 路侧绿化方案（行道树逐路树种 + 绿篱/灌木位置）：先定位置，再交给 Greenery 落树和灌木。
     this.roadside = planRoadside({ roads: data.roads, constraints: this.greenery.constraints, lawnLayout: this.greenery.layout, existing: data.trees, portals });
+    this.addTrees();
   }
 
   addLawns(campus) {
@@ -495,7 +495,8 @@ export class Landscape {
   }
 
   addTrees() {
-    this.greenery.addTrees(data.trees);
+    this.greenery.addTrees(data.trees, this.roadside);
+    this.greenery.addShrubs(this.roadside?.shrubs);
   }
 }
 

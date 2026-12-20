@@ -4,6 +4,7 @@ import buildingData from '../../_ref/buildings-v2.json';
 import { heightAt } from './Terrain.js';
 import { pointInPolygon } from './SiteLayout.js';
 import { insideGreenPart, pointOnGreen } from './GreenSite.js';
+import { getTreeLibrary } from './TreeLibrary.js';
 
 function randomSequence(seed) {
   return () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296);
@@ -111,34 +112,48 @@ function exteriorTrees(scene, landscape) {
   }
   const groups=new Map();
   for (const t of trees) {
-    const key=Math.floor(t[0]/400)+','+Math.floor(t[1]/400);
+    const key=Math.floor(t[0]/900)+','+Math.floor(t[1]/900);
     if (!groups.has(key))groups.set(key,[]);
     groups.get(key).push(t);
   }
-  const leaf=new THREE.SphereGeometry(1,7,5);
-  const shade=[];
-  for(let i=0;i<leaf.attributes.position.count;i++){
-    const v=.78+.32*leaf.attributes.position.getY(i);
-    shade.push(v,v,v);
-  }
-  leaf.setAttribute('color',new THREE.Float32BufferAttribute(shade,3));
-  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
+  // 背景树/灌木改用与校内同一套真实感树木库的轻量变体（木质部 + 叶簇卡片），不再用圆球。
+  const lib=getTreeLibrary();
   const pose=new THREE.Object3D(),color=new THREE.Color();
   for (const chunk of groups.values()) {
-    const mesh=new THREE.InstancedMesh(leaf,mat,chunk.length);
-    mesh.name='context-vegetation';
-    mesh.castShadow=mesh.receiveShadow=true;
-    chunk.forEach(([x,z,r],i)=>{
-      const k=.84+.59*rand();
-      pose.position.set(x,heightAt(x,z)+r*k*.68,z);
-      pose.scale.set(r,r*k,r);
-      pose.rotation.y=rand()*6.28;
-      pose.updateMatrix();
-      mesh.setMatrixAt(i,pose.matrix);
-      color.setHex([0x5c8342,0x527641,0x819847,0x72924d,0x456f47][i%5]);
-      mesh.setColorAt(i,color);
-    });
-    scene.add(mesh);
+    const shrubItems=chunk.filter(t=>t[2]<2), treeItems=chunk.filter(t=>t[2]>=2);
+    if(treeItems.length){
+      for(const [species,filter] of [['camphor',t=>t._s!==1],['cedar',t=>t._s===1]]){
+        // 先按随机序列定树种标记，保证每个 chunk 的划分稳定
+        const items=[]; for(const t of treeItems){ if(t._s===undefined) t._s=rand()<0.24?1:0; if(filter(t)) items.push(t); }
+        if(!items.length) continue;
+        const geo=lib.lite[species];
+        const wood=new THREE.InstancedMesh(geo.wood,lib.matWood,items.length);
+        const leaves=new THREE.InstancedMesh(geo.leaves,lib.matLeaf[species],items.length);
+        wood.name='context-tree-wood';leaves.name='context-tree-leaves';
+        wood.castShadow=wood.receiveShadow=leaves.castShadow=leaves.receiveShadow=false;
+        items.forEach(([x,z,r],i)=>{
+          const k=r/7*(0.95+0.25*rand());
+          pose.position.set(x,heightAt(x,z)+0.12,z);pose.scale.set(k,k*(0.9+0.25*rand()),k);pose.rotation.y=rand()*6.28;pose.updateMatrix();
+          wood.setMatrixAt(i,pose.matrix);leaves.setMatrixAt(i,pose.matrix);
+          const v=0.86+rand()*0.2;color.setRGB(v,0.95*v,0.86*v);leaves.setColorAt(i,color);
+        });
+        wood.instanceMatrix.needsUpdate=true;leaves.instanceMatrix.needsUpdate=true;if(leaves.instanceColor)leaves.instanceColor.needsUpdate=true;
+        wood.computeBoundingSphere();leaves.computeBoundingSphere();
+        scene.add(wood,leaves);
+      }
+    }
+    if(shrubItems.length){
+      const mesh=new THREE.InstancedMesh(lib.shrub.lite.leaves,lib.matLeaf.shrub,shrubItems.length);
+      mesh.name='context-shrub';mesh.castShadow=mesh.receiveShadow=false;
+      shrubItems.forEach(([x,z,r],i)=>{
+        const k=r/0.72*(0.9+0.25*rand());
+        pose.position.set(x,heightAt(x,z)+0.17,z);pose.scale.set(k,k*(0.8+0.3*rand()),k);pose.rotation.y=rand()*6.28;pose.updateMatrix();
+        mesh.setMatrixAt(i,pose.matrix);
+        const v=0.86+rand()*0.2;color.setRGB(v,0.95*v,0.86*v);mesh.setColorAt(i,color);
+      });
+      mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();
+      scene.add(mesh);
+    }
   }
 }
 

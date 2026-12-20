@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { canopy } from './Canopy.js';
+import { TREE_SPECIES, SHRUB_SPECIES, getTreeLibrary } from './TreeLibrary.js';
 import { COLORS } from '../core/Config.js';
 import { heightAt, isCampusSlope, reliefBounds } from './Terrain.js';
 import { siteSurfaceGeometry } from './SiteSurface.js';
@@ -15,6 +15,9 @@ export function treeRootPose(tree, layout, lake, elevation = heightAt) {
   const hash=(Math.imul(Math.round(x*100),73856093)^Math.imul(Math.round(z*100),19349663)^Math.imul(sourceIndex+1,83492791))>>>0;
   return {centerY,rootY:low-GREEN_SETTINGS.rootEmbed,s,sy:s*(0.9+(hash%10)/40),rotation:hash/0x100000000*Math.PI*2,hash};
 }
+
+// 既有散点树（非山体针叶）按哈希混交：香樟为主，配法桐、银杏、桂花。
+const MIX_BROADLEAF = ['camphor', 'camphor', 'camphor', 'camphor', 'camphor', 'camphor', 'plane', 'plane', 'ginkgo', 'osmanthus'];
 
 export class Greenery {
   constructor(parent,{land,buildingData,greenData,campus,roadNetwork,forecourts,lake}) {
@@ -38,28 +41,71 @@ export class Greenery {
     const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:0x7d6c52,roughness:1,side:THREE.DoubleSide}));mesh.name='greenery-soil';mesh.receiveShadow=true;this.group.add(mesh);
   }
 
-  addTrees(input) {
+  // 既有树 + 路侧方案行道树：按树种 × 变体分组实例化「木质部 + 叶簇」两套 InstancedMesh。
+  addTrees(input, roadside = null) {
     this.treeLayout=createTreeLayout(input,this.constraints);this.treePoses=[];
-    const coniferCrown=canopy(true), broadleafCrown=canopy(false);
-    const crownMaterial=new THREE.MeshStandardMaterial({roughness:1,vertexColors:true}),trunkMaterial=new THREE.MeshStandardMaterial({color:0x5f4535,roughness:1});
-    const matrix=new THREE.Matrix4(),position=new THREE.Vector3(),scale=new THREE.Vector3(),quaternion=new THREE.Quaternion(),color=new THREE.Color(),axis=new THREE.Vector3(0,1,0);
-    for(const [kind,conifer,crown,height]of [['conifer',true,coniferCrown,2.4],['broadleaf',false,broadleafCrown,4.4]]){
-      const trees=this.treeLayout.trees.filter(t=>(t.conifer && t.sourceIndex%4===0)===conifer);
-      const trunk=new THREE.CylinderGeometry(0.3,conifer?0.42:0.48,height,8).translate(0,height/2,0);
-      const crownMesh=new THREE.InstancedMesh(crown,crownMaterial,trees.length),trunkMesh=new THREE.InstancedMesh(trunk,trunkMaterial,trees.length);
-      crownMesh.name='tree-'+kind+'-crown';trunkMesh.name='tree-'+kind+'-trunk';
-      crownMesh.castShadow=true;crownMesh.receiveShadow=true;trunkMesh.castShadow=true;trunkMesh.receiveShadow=true;
-      trees.forEach((tree,index)=>{
-        const pose=treeRootPose(tree,this.layout,this.lake);quaternion.setFromAxisAngle(axis,pose.rotation);
-        position.set(tree.x,pose.centerY,tree.z);scale.set(pose.s,pose.sy,pose.s);matrix.compose(position,quaternion,scale);crownMesh.setMatrixAt(index,matrix);
-        // 树冠按树干落点定位；树干向坡地下方延伸，根部嵌入地面，避免整棵树悬空。
-        const trunkScaleY=(height*pose.sy+pose.centerY-pose.rootY)/height;
-        position.y=pose.rootY;scale.y=trunkScaleY;matrix.compose(position,quaternion,scale);trunkMesh.setMatrixAt(index,matrix);
-        color.setHex(COLORS.trees[pose.hash%COLORS.trees.length]);crownMesh.setColorAt(index,color);
-        this.treePoses.push({...tree,...pose,trunkScaleY,trunkHeight:height,instanceIndex:index,kind});
-      });
-      crownMesh.instanceMatrix.needsUpdate=true;trunkMesh.instanceMatrix.needsUpdate=true;if(crownMesh.instanceColor)crownMesh.instanceColor.needsUpdate=true;
-      crownMesh.computeBoundingSphere();trunkMesh.computeBoundingSphere();this.group.add(crownMesh,trunkMesh);
+    const lib=getTreeLibrary();
+    const trees=[];
+    for(const t of this.treeLayout.trees){
+      const species=t.conifer&&t.sourceIndex%4===0?'cedar':MIX_BROADLEAF[(Math.imul(t.sourceIndex+17,2654435761)>>>0)%MIX_BROADLEAF.length];
+      trees.push({...t,species});
     }
+    for(const [i,st] of (roadside?.streetTrees||[]).entries()){
+      if(!TREE_SPECIES[st.species])continue;
+      trees.push({sourceIndex:input.length+i,x:st.x,z:st.z,size:st.size,species:st.species,road:st.road});
+    }
+    const groups=new Map();
+    for(const tree of trees){
+      const pose=treeRootPose(tree,this.layout,this.lake);
+      const variants=lib.hero[tree.species].length, variant=pose.hash%variants;
+      const key=tree.species+'|'+variant;
+      if(!groups.has(key))groups.set(key,{species:tree.species,variant,items:[]});
+      groups.get(key).items.push({tree,pose});
+      this.treePoses.push({...tree,...pose,kind:tree.species});
+    }
+    const matrix=new THREE.Matrix4(),position=new THREE.Vector3(),scale=new THREE.Vector3(),quaternion=new THREE.Quaternion(),axis=new THREE.Vector3(0,1,0),color=new THREE.Color();
+    for(const {species,variant,items} of groups.values()){
+      const archetype=lib.hero[species][variant];
+      const wood=new THREE.InstancedMesh(archetype.wood,lib.matWood,items.length);
+      const leaves=new THREE.InstancedMesh(archetype.leaves,lib.matLeaf[species],items.length);
+      wood.name='tree-'+species+'-wood-'+variant;leaves.name='tree-'+species+'-leaves-'+variant;
+      wood.castShadow=wood.receiveShadow=leaves.castShadow=leaves.receiveShadow=true;
+      items.forEach(({tree,pose},index)=>{
+        quaternion.setFromAxisAngle(axis,pose.rotation);
+        position.set(tree.x,pose.rootY,tree.z);scale.set(pose.s,pose.sy,pose.s);matrix.compose(position,quaternion,scale);
+        wood.setMatrixAt(index,matrix);leaves.setMatrixAt(index,matrix);
+        // 每株轻微色差：偏黄/偏深 10% 以内
+        const t=pose.hash/0x100000000;
+        color.setRGB(0.9+0.16*t,0.94+0.1*((pose.hash>>>8&255)/255),0.86+0.16*((pose.hash>>>16&255)/255));
+        leaves.setColorAt(index,color);
+      });
+      wood.instanceMatrix.needsUpdate=true;leaves.instanceMatrix.needsUpdate=true;if(leaves.instanceColor)leaves.instanceColor.needsUpdate=true;
+      wood.computeBoundingSphere();leaves.computeBoundingSphere();
+      this.group.add(wood,leaves);
+    }
+  }
+
+  // 路侧绿篱/灌木带：灌木球实例（基准冠幅 0.72m，按方案半径缩放），落在草坪面上（+0.19m）。
+  addShrubs(shrubs) {
+    if(!shrubs?.length)return;
+    const lib=getTreeLibrary();
+    const groups=[[],[]];
+    const hash=(x,z)=>{const v=Math.sin(x*127.1+z*311.7)*43758.5453;return v-Math.floor(v);};
+    shrubs.forEach((s,i)=>{groups[hash(s.x,s.z)>.5?1:0].push({...s,index:i});});
+    const matrix=new THREE.Matrix4(),position=new THREE.Vector3(),scale=new THREE.Vector3(),quaternion=new THREE.Quaternion(),axis=new THREE.Vector3(0,1,0),color=new THREE.Color();
+    groups.forEach((items,variant)=>{
+      if(!items.length)return;
+      const mesh=new THREE.InstancedMesh(lib.shrub.hero[variant].leaves,lib.matLeaf.shrub,items.length);
+      mesh.name='roadside-shrub-'+variant;mesh.castShadow=true;mesh.receiveShadow=true;
+      items.forEach((s,index)=>{
+        const t=hash(s.x*1.7,s.z*0.3), k=(s.r/SHRUB_SPECIES.R)*(0.92+0.22*t);
+        position.set(s.x,heightAt(s.x,s.z)+0.19,s.z);
+        quaternion.setFromAxisAngle(axis,t*Math.PI*2);
+        scale.set(k,k*(0.82+0.3*hash(s.z,s.x)),k);matrix.compose(position,quaternion,scale);
+        mesh.setMatrixAt(index,matrix);color.setRGB(0.88+0.18*t,0.92+0.1*hash(s.z*2,s.x),0.84+0.16*hash(s.x,s.z*2));mesh.setColorAt(index,color);
+      });
+      mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();
+      this.group.add(mesh);
+    });
   }
 }
