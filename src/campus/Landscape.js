@@ -1,4 +1,5 @@
 import { crossings,addPedestrianDetails } from './Pedestrian.js';
+import { planRoadside } from './RoadPlanting.js';
 import * as THREE from 'three';
 import data from './campusLandscape.js';
 import greenData from '../../_ref/green-v2.json';
@@ -118,6 +119,8 @@ export class Landscape {
     addPedestrianDetails(this,walks);
     this.addLawns(campus);
     this.addTrees();
+    // 路侧绿化方案（行道树逐路树种 + 绿篱/灌木位置），先算位置，供检查与本轮绿化落地使用。
+    this.roadside = planRoadside({ roads: data.roads, constraints: this.greenery.constraints, lawnLayout: this.greenery.layout, existing: data.trees, portals });
   }
 
   addLawns(campus) {
