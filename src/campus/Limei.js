@@ -51,6 +51,11 @@ export class Limei {
     }); // 弧形幕墙蓝玻璃
     this.curtain.userData.surface = 'glass';
     this.darkGlass = mat({ color: 0x3d484d, roughness: 0.42, metalness: 0.45, envMapIntensity: 2.3 }); // 深灰铝窗梃
+    // 入口/音乐厅圆厅的深色门厅玻璃
+    this.lobbyGlass = new THREE.MeshStandardMaterial({
+      color: 0x1b3446, roughness: 0.16, metalness: 0.55, envMapIntensity: 5.0, side: THREE.DoubleSide,
+    });
+    this.lobbyGlass.userData.surface = 'glass';
     this.pv = mat({ map: pvTexture({}), roughness: 0.28, metalness: 0.45, envMapIntensity: 3.2 });
 
     this.group.position.set(building.x, 0, building.z);
@@ -107,7 +112,25 @@ export class Limei {
       const on=(mat,t,out,y,w,h,d)=>this.box(w,h,d,mat,x+t*dx+nx*out,y,z+t*dz+nz*out,rot);
       if(!(low&&i===poly.length-1))on(low?this.wallOrange:this.wall,.5,0,top+PARAPET/2,l+.13,PARAPET,.34).name='U02-parapet-'+i;
       if(low && i===poly.length-1)continue;
-      const westEnd=!low && i===11, curtain=!low && i===12;
+      const westEnd=!low && i===11, curtain=!low && i===12, entry=!low && i===13;
+      const y0=PLINTH;
+      // 主入口（实景：内弧底层中央白框深色玻璃门厅 + 白横楣 + 外挑雨棚 + 台阶）
+      if(entry){
+        on(this.lobbyGlass,.5,.06,y0+1.78,10.6,3.56,.12);
+        on(this.trim,2/6,.26,y0+1.84,.55,3.68,.52);
+        on(this.trim,5/6,.26,y0+1.84,.55,3.68,.52);
+        on(this.trim,.5,.26,y0+3.98,11.30,.60,.56);
+        on(this.trim,.5,.85,y0+4.44,11.6,.30,2.0);
+        on(this.base,.5,1.86,y0+4.36,11.6,.14,.10);
+        // 中央三樘门：4 根竖框 + 上门楣
+        for(const m of [-2.7,-.9,.9,2.7])on(this.darkGlass,.5+m/l,.14,y0+1.375,.12,2.75,.14);
+        on(this.darkGlass,.5,.14,y0+2.80,5.55,.12,.14);
+        // 两级石台阶
+        on(this.base,.5,1.35,.15,11.8,.30,2.7);
+        on(this.base,.5,.60,.45,10.9,.30,1.5);
+      }
+      // 音乐厅圆角玻璃门厅（实景：橙红墙转角处半圆形深蓝玻璃厅 + 浅色檐口）
+      if(low && i===0)this.buildRoundLobby(x+.76*dx+nx*(2.35*.42),z+.76*dz+nz*(2.35*.42),Math.atan2(nx,nz));
       // 西端橙红山墙贴面（整面橙红涂料墙，覆盖米白主体外皮）
       if(westEnd){const clad=on(this.wallOrange,.5,-.07,PLINTH+height/2,l,height,.16);clad.castShadow=false;clad.receiveShadow=false;}
       const cols=westEnd?5:Math.max(1,Math.round(l/(curtain?1.82:3.94)));
@@ -117,6 +140,7 @@ export class Limei {
         if(!westEnd && !low)on(this.trim,.5,.09,y+fh-.21,l+.01,.22,.34);
         if(low && f===1)continue;
         for(let k=0;k<cols;k++){
+          if(entry && f===0 && k>=2 && k<=4) continue;
           if(westEnd&&k===4)continue;
           const t=(k+.5)/cols, w=westEnd?1.65:l/cols*(low ? .63:curtain ? .99:.75);
           const wh=westEnd?1.96:curtain?fh-.29:low?3:2.48;
@@ -140,6 +164,40 @@ export class Limei {
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     return this.add(mesh);
+  }
+
+  buildRoundLobby(cx, cz, rotY) {
+    const r = 2.35, h = 4.0;
+    const grp = new THREE.Group();
+    grp.position.set(cx, 0, cz);
+    grp.rotation.y = rotY;
+    const mk = (geo, mat, x, y, z) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.userData = this.building;
+      this.meshes.push(m);
+      grp.add(m);
+      return m;
+    };
+    // 半圆玻璃（朝外半圈，局部 +z 为外法线）
+    mk(new THREE.CylinderGeometry(r, r, h, 20, 1, true, -Math.PI / 2, Math.PI),
+      this.lobbyGlass, 0, PLINTH + h / 2, 0);
+    // 浅色圆檐口（完整圆盘，靠墙半圈藏进墙体）
+    mk(new THREE.CylinderGeometry(r + .34, r + .34, .34, 24), this.trim, 0, PLINTH + h + .17, 0);
+    mk(new THREE.CylinderGeometry(r + .14, r + .14, .50, 24), this.base, 0, .25, 0);
+    // 弧面竖梃
+    for (const a of [-0.92, -0.46, 0, 0.46, 0.92]) {
+      mk(new THREE.BoxGeometry(.12, h, .12), this.darkGlass,
+        (r + .02) * Math.sin(a), PLINTH + h / 2, (r + .02) * Math.cos(a));
+    }
+    // 中央双扇门框 + 门楣
+    for (const sx of [-.95, 0, .95]) {
+      mk(new THREE.BoxGeometry(.12, 2.76, .12), this.darkGlass, sx, PLINTH + 1.38, r + .04);
+    }
+    mk(new THREE.BoxGeometry(2.15, .13, .12), this.darkGlass, 0, PLINTH + 2.82, r + .02);
+    this.group.add(grp);
   }
 
   buildSign(x, y, z, rotY) {
