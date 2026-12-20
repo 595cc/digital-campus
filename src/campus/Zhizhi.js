@@ -1,11 +1,11 @@
 import * as THREE from 'three';
+import { brickSurface, pvTexture } from './FacadeTextures.js';
 
-// 致知楼（U06–U12）白模：按实景照片与 OSM 轮廓还原的「日」字形双院落教学楼群。
+// 致知楼（U06–U12）写实还原：按实景 VR + 卫星轮廓还原的「日」字形双院落教学楼群。
 // 平面由三道东西向长条主楼（U06 北 / U07 中 / U08 南）与四道南北向侧翼
 // （U09/U10 西、U11/U12 东）围合出北、南两个内院。
-// 面向内院的一侧为开放外廊：白色楼板带 + 金属栏杆 + 竖向砖柱；廊后为灰玻璃。
-// 中部主楼（U07）两端共用一座高出屋面的砖砌楼梯间，正对两个内院各开入口门洞与竖排小窗。
-// 白模只用白/浅灰墙体与灰玻璃，不使用贴图与彩色材质。
+// 实景：橙红砖竖向壁柱与砖砌楼梯间 + 米白楼板带/窗台线/栏杆 + 灰蓝反光玻璃窗带；
+// 面向内院的一侧为开放外廊（米白楼板带 + 栏板 + 砖柱 + 廊后玻璃）；屋面光伏板阵列。
 const HEIGHT = 20.5; // 与 OSM 高度一致
 const FLOORS = 5;
 const FH = HEIGHT / FLOORS; // 每层 4.1m
@@ -40,21 +40,53 @@ const OUTER = {
   U12: [[0, 1]],
 };
 
+function scaleBoxUV(geo, w, h, d) {
+  const uv = geo.attributes.uv;
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
+  for (let f = 0; f < 6; f++) {
+    const [du, dv] = faces[f];
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * du, uv.getY(i) * dv);
+    }
+  }
+  uv.needsUpdate = true;
+}
+
 export class Zhizhi {
   constructor(parts) {
     this.group = new THREE.Group();
     this.meshes = [];
     this.parts = parts;
 
-    // 白模材质
-    this.wall = new THREE.MeshStandardMaterial({ color: 0xe7e4dd, roughness: 0.92 });
-    this.wallLight = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.9 });
-    this.trim = new THREE.MeshStandardMaterial({ color: 0xf9f8f5, roughness: 0.85 });
-    this.glass = new THREE.MeshStandardMaterial({ color: 0x8a969d, roughness: 0.32, metalness: 0.18 });
-    this.darkGlass = new THREE.MeshStandardMaterial({ color: 0x59666d, roughness: 0.38, metalness: 0.16 });
-    this.pillar = new THREE.MeshStandardMaterial({ color: 0xdcd8d0, roughness: 0.92 });
-    this.roof = new THREE.MeshStandardMaterial({ color: 0xa9adad, roughness: 0.95 });
-    this.base = new THREE.MeshStandardMaterial({ color: 0xb6b5b0, roughness: 0.95 });
+    // 实景材质：橙红砖（壁柱/砖墙/楼梯间）+ 米白灰泥与石材线脚 + 灰蓝反光玻璃 + 光伏板
+    this.customFinish = true;
+    const mat = (o) => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
+    const brickSet = brickSurface({
+      cols: 4, rows: 14, seed: 511,
+      colors: ['#b9553d', '#c25e45', '#ad4d36', '#c6674c', '#a64832', '#ba5840'],
+      mortar: '#cdb8a4',
+    });
+    const trimSet = null;
+    const creamSet = null;
+
+    this.wall = mat({ ...brickSet, bumpScale: 0.8, envMapIntensity: 0.42 }); // 橙红砖墙
+    this.wall.userData.meterUV = 1;
+    this.wallLight = mat({ color: 0xeee8da, roughness: 0.82, envMapIntensity: 0.45 }); // 米白灰泥墙
+    this.trim = mat({ color: 0xf3eee2, roughness: 0.78, envMapIntensity: 0.5 }); // 米白楼板带/窗台线/栏杆/压顶
+    this.pillar = mat({ ...brickSet, bumpScale: 0.8, envMapIntensity: 0.45 }); // 橙红砖壁柱
+    this.pillar.userData.meterUV = 1;
+    this.roof = mat({ color: 0xb4b7b6, roughness: 0.9, envMapIntensity: 0.35 }); // 浅灰屋面（纯色）
+    this.base = mat({ color: 0xa8a6a0, roughness: 0.9, envMapIntensity: 0.35 }); // 灰花岗岩基座
+    this.glass = new THREE.MeshStandardMaterial({
+      color: 0x6a8ea8, roughness: 0.12, metalness: 0.55, envMapIntensity: 5.4, side: THREE.DoubleSide,
+    }); // 灰蓝反光玻璃窗带
+    this.glass.userData.surface = 'glass';
+    this.darkGlass = new THREE.MeshStandardMaterial({
+      color: 0x2f4658, roughness: 0.14, metalness: 0.55, envMapIntensity: 4.8, side: THREE.DoubleSide,
+    }); // 底层门窗深色玻璃
+    this.darkGlass.userData.surface = 'glass';
+    this.pv = mat({ map: pvTexture({}), roughness: 0.28, metalness: 0.45, envMapIntensity: 3.2 }); // 光伏板
 
     this.mats = {
       trim: this.trim,
@@ -62,7 +94,7 @@ export class Zhizhi {
       dark: this.darkGlass,
       pillar: this.pillar,
       base: this.base,
-      panel: new THREE.MeshStandardMaterial({color:0x384960,roughness:.51}),
+      panel: this.pv,
     };
     this.batch = new Map();
 
@@ -81,7 +113,9 @@ export class Zhizhi {
   }
 
   box(w, h, d, material, x, y, z, part) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (material?.userData?.meterUV) scaleBoxUV(geo, w, h, d);
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     return this.addMesh(mesh, part);
   }
@@ -97,19 +131,36 @@ export class Zhizhi {
     entry.items.push({ x, y, z, w, h, d, rotY });
   }
 
+  // 重复构件按「材质」合并为单个 Mesh：逐盒生成真实尺寸几何 + 米制 UV（砖纹/灰泥不拉伸），减少 draw call
   flush() {
+    const mtx = new THREE.Matrix4();
     for (const entry of this.batch.values()) {
       if (!entry.items.length) continue;
-      const geometry = new THREE.BoxGeometry(1, 1, 1);
-      const mesh = new THREE.InstancedMesh(geometry, this.mats[entry.kind], entry.items.length);
-      const dummy = new THREE.Object3D();
-      entry.items.forEach((it, index) => {
-        dummy.position.set(it.x, it.y, it.z);
-        dummy.rotation.set(0, it.rotY, 0);
-        dummy.scale.set(it.w, it.h, it.d);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(index, dummy.matrix);
-      });
+      const material = this.mats[entry.kind];
+      const pos = [], nor = [], uv = [], idx = [];
+      let base = 0;
+      for (const it of entry.items) {
+        const g = new THREE.BoxGeometry(it.w, it.h, it.d);
+        if (material?.userData?.meterUV) scaleBoxUV(g, it.w, it.h, it.d);
+        mtx.makeRotationY(it.rotY || 0);
+        mtx.setPosition(it.x, it.y, it.z);
+        g.applyMatrix4(mtx);
+        const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, ix = g.index;
+        for (let k = 0; k < p.count; k++) {
+          pos.push(p.getX(k), p.getY(k), p.getZ(k));
+          nor.push(n.getX(k), n.getY(k), n.getZ(k));
+          uv.push(u.getX(k), u.getY(k));
+        }
+        for (let k = 0; k < ix.count; k++) idx.push(ix.getX(k) + base);
+        base += p.count;
+        g.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      const mesh = new THREE.Mesh(geo, material);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.userData = entry.part;
