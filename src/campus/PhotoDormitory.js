@@ -1,10 +1,63 @@
 import * as THREE from 'three';
 import { Dormitory } from './Dormitory.js';
+import {
+  brickSurface, glassSurface, windowGlassSurface, plasterSurface,
+} from './FacadeTextures.js';
 
-// C2 正立面与校方 VR 学生公寓。A2、A3 有架空层，D 区和 G 区各自保留屋顶特征。
+// 学生宿舍/板楼还原模板：依据用户实拍 G2（dormitory-c2.jpg）与宿舍立面（dormitory-facade.jpg）。
+// 红砖山墙 + 米白格构柱/层间带 + 灰水泥窗间墙 + 深灰铝框蓝灰窗 + 竖向空调机位列 +
+// 通高蓝玻璃楼梯间 + 屋面不锈钢栏杆/镂空构架。
+// 材质：FacadeTextures 的程序化 PBR 贴图（颜色+粗糙度+凹凸），不套统一调色板。
 export class PhotoDormitory extends Dormitory {
+  constructor(buildings, options = {}) {
+    super(buildings, options);
+    this.customFinish = true; // 自带写实材质，跳过 finishArchitecture 的统一调色板
+  }
+
+  ensureMaterials() {
+    if (this.dormMatsReady) return;
+    this.dormMatsReady = true;
+    const brickSet = brickSurface({
+      cols: 4, rows: 14, seed: 61,
+      colors: ['#8f5348', '#96594d', '#86493e', '#9a5e52', '#834539', '#915549'],
+      mortar: '#b9ac9f',
+    });
+    const creamSet = plasterSurface({ base: '#dcd5c7', seed: 41 });
+    const creamLight = plasterSurface({ base: '#e6e0d4', seed: 43, streak: 'rgba(84,72,56,0.05)' });
+    const graySet = plasterSurface({ base: '#a9a69e', seed: 47, rough: 0.9 });
+    const roofSet = plasterSurface({ base: '#b4b1a9', seed: 53, rough: 0.95 });
+    const baseSet = plasterSurface({ base: '#9b978f', seed: 59, rough: 0.9 });
+    const glassSet = windowGlassSurface({});
+    const curtainSet = glassSurface({});
+    const mat = (opts) => new THREE.MeshStandardMaterial({
+      roughness: 1, metalness: 0, side: THREE.DoubleSide, ...opts,
+    });
+    this.wall = mat({ ...brickSet, bumpScale: 0.8, envMapIntensity: 0.4 }); // 红砖外墙
+    this.wallLight = mat({ ...creamSet, envMapIntensity: 0.45 }); // 格构柱、阳台隔板、设备房
+    this.trim = mat({ ...creamLight, envMapIntensity: 0.55 }); // 层间带、窗台、栏杆压顶
+    this.infill = mat({ ...graySet, envMapIntensity: 0.4 }); // 窗间凹进的水泥墙
+    this.frame = mat({ color: 0x56626c, roughness: 0.42, metalness: 0.5, envMapIntensity: 3.0 }); // 深灰铝窗框
+    this.rail = mat({ color: 0xd2d5d7, roughness: 0.32, metalness: 0.5, envMapIntensity: 3.4 }); // 屋面不锈钢栏杆
+    this.ac = mat({ color: 0xe6e5e0, roughness: 0.5, metalness: 0.25, envMapIntensity: 2.0 }); // 空调外机
+    this.fan = mat({ color: 0x8d9499, roughness: 0.5, metalness: 0.45, envMapIntensity: 2.2 }); // 外机风扇格栅
+    this.redFrame = mat({ ...creamSet, color: 0x9c5647, envMapIntensity: 0.35 }); // 屋面镂空构架（红棕）
+    this.glass = new THREE.MeshStandardMaterial({
+      ...glassSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.2, side: THREE.DoubleSide,
+    });
+    this.glass.userData.surface = 'glass';
+    this.darkGlass = new THREE.MeshStandardMaterial({
+      ...curtainSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.5, side: THREE.DoubleSide,
+    });
+    this.darkGlass.userData.surface = 'glass';
+    this.roof = mat({ ...roofSet, envMapIntensity: 0.35 });
+    this.base = mat({ ...baseSet, envMapIntensity: 0.35 });
+    this.serviceBlue ||= mat({ color: 0x7fb0c6, roughness: 0.55, metalness: 0.15, envMapIntensity: 1.6 });
+    this.arrayMat ||= mat({ color: 0x3f5364, roughness: 0.32, metalness: 0.45, envMapIntensity: 3.0 });
+  }
+
   buildOne(building) {
     if (building.kind !== 'dormitory' && !/^[ABCDG]\d+$/.test(building.name || '')) return super.buildOne(building);
+    this.ensureMaterials();
     this.building = building;
     this.pending = new Map();
     this.inner = new THREE.Group();
@@ -85,12 +138,12 @@ export class PhotoDormitory extends Dormitory {
         const units=f===0?1:2;
         for(let unit=0;unit<units;unit++) {
           const acY=y+0.94+unit*0.78;
-          this.photoBox(edge,u,0.45,0.73,0.54,0.36,acY,this.wallLight);
-          const fan=new THREE.CircleGeometry(0.19,12);
+          this.photoBox(edge,u,0.45,0.73,0.54,0.36,acY,this.ac);
+          const fan=new THREE.CircleGeometry(0.16,16);
           fan.rotateY(edge.rot);
           const p=edge.at(u/edge.len,0.645);
           fan.translate(p[0],acY+this.raised,p[1]);
-          this.push(fan,this.frame);
+          this.push(fan,this.fan);
           this.photoBox(edge,u-0.20,0.66,0.025,0.36,0.035,acY);
         }
       }
@@ -104,9 +157,9 @@ export class PhotoDormitory extends Dormitory {
   }
 
   photoRail(edge,u,off,width,y,height=1.0) {
-    for(const level of [0.1,height]) this.photoBox(edge,u,off,width,0.045,0.05,y+level,this.frame);
+    for(const level of [0.1,height]) this.photoBox(edge,u,off,width,0.045,0.05,y+level,this.rail);
     const bars=Math.max(2,Math.ceil(width/0.36));
-    for(let i=0;i<=bars;i++) this.photoBox(edge,u-width/2+width*i/bars,off,0.035,height,0.035,y+height/2,this.frame);
+    for(let i=0;i<=bars;i++) this.photoBox(edge,u-width/2+width*i/bars,off,0.035,height,0.035,y+height/2,this.rail);
   }
 
   photoEnd(edge,floors,floorH) {
@@ -116,7 +169,7 @@ export class PhotoDormitory extends Dormitory {
     const canvas=document.createElement('canvas');
     canvas.width=210;canvas.height=116;
     const ctx=canvas.getContext('2d');
-    ctx.textAlign='center';ctx.fillStyle='#fff5df';
+    ctx.textAlign='center';ctx.fillStyle='#333a40'; // 实拍 G2：砖墙上的深灰金属字
     ctx.font='bold 94px "Microsoft YaHei",sans-serif';
     ctx.fillText(id,105,92);
     const texture=new THREE.CanvasTexture(canvas);
@@ -128,8 +181,15 @@ export class PhotoDormitory extends Dormitory {
     plate.castShadow=false;
     for(let f=0;f<floors;f++) {
       const y=f*floorH;
-      if(!this.raised && f!==2)this.photoBox(edge,edge.len*.32,.08,1.05,1.7,.10,y+1.75,this.darkGlass);
-      this.photoBox(edge,u,0.08,width*0.68,2.2,0.12,y+1.4,this.darkGlass);
+      const ew=width*0.68;
+      if(!this.raised && f!==2) {
+        this.photoBox(edge,edge.len*.32,.08,1.05,1.7,.10,y+1.75,this.glass);
+        for(const x of [-0.525,0.525]) this.photoBox(edge,edge.len*.32+x,.14,.05,1.76,.15,y+1.75,this.frame);
+        for(const yy of [1.75-0.85,1.75+0.85]) this.photoBox(edge,edge.len*.32,.14,1.10,.05,.15,y+yy,this.frame);
+      }
+      this.photoBox(edge,u,0.08,ew,2.2,0.12,y+1.4,this.glass);
+      for(const x of [-ew/2,0,ew/2]) this.photoBox(edge,u+x,0.15,0.055,2.24,0.16,y+1.4,this.frame);
+      for(const yy of [0.3,1.4,2.48]) this.photoBox(edge,u,0.15,ew+0.06,0.055,0.16,y+yy,this.frame);
       if(f===0) continue;
       this.photoBox(edge,u,0.65,width+0.25,0.18,1.5,y+0.08);
       this.photoRail(edge,u,1.37,width,y+0.2);
@@ -149,7 +209,7 @@ export class PhotoDormitory extends Dormitory {
     // 照片中的镂空长构架：真实梁柱与空隙，不能用整块坡屋面代替。
     const start=0.8,end=edge.len-0.8, top=roofY+2.65;
     for(const off of [-1.0,-4.0]) {
-      this.photoBox(edge,edge.len/2,off,end-start,0.36,0.34,top,this.wall);
+      this.photoBox(edge,edge.len/2,off,end-start,0.36,0.34,top,this.redFrame);
       const bays=Math.max(3,Math.round((end-start)/6.8));
       for(let i=0;i<=bays;i++) this.photoBox(edge,start+(end-start)*i/bays,off,0.32,2.5,0.32,roofY+1.25);
     }

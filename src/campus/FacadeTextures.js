@@ -178,6 +178,101 @@ export function glassSurface({ width = 512, height = 512, seed = 5 } = {}) {
   return { map, roughnessMap };
 }
 
+// 浅色抹灰/涂料墙面（宿舍格构柱、层间带、灰水泥内墙）：细噪点 + 竖向雨痕 + 轻微污渍
+export function plasterSurface({
+  size = 512, seed = 41,
+  base = '#d9d2c4', streak = 'rgba(84,72,56,0.07)', speck = 0.05, rough = 0.82,
+} = {}) {
+  return surfaceSet(size, (m, r, b, w, h) => {
+    const rand = rng(seed);
+    m.fillStyle = base; m.fillRect(0, 0, w, h);
+    const rv = Math.round(rough * 255);
+    r.fillStyle = `rgb(${rv},${rv},${rv})`; r.fillRect(0, 0, w, h);
+    b.fillStyle = '#808080'; b.fillRect(0, 0, w, h);
+    // 云状深浅（旧涂料不均匀）
+    for (let i = 0; i < 26; i++) {
+      const x = rand() * w; const y = rand() * h; const rr = 30 + rand() * 90;
+      const g = m.createRadialGradient(x, y, 0, x, y, rr);
+      const dark = rand() < 0.55;
+      g.addColorStop(0, dark ? 'rgba(70,60,48,0.06)' : 'rgba(255,252,244,0.07)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      m.fillStyle = g; m.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+    // 竖向雨痕（从檐口往下）
+    for (let i = 0; i < 22; i++) {
+      const x = rand() * w; const len = h * (0.25 + rand() * 0.75); const wd = 2 + rand() * 10;
+      const g = m.createLinearGradient(0, 0, 0, len);
+      g.addColorStop(0, streak);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      m.fillStyle = g; m.fillRect(x, 0, wd, len);
+      const gr = r.createLinearGradient(0, 0, 0, len);
+      gr.addColorStop(0, 'rgba(255,255,255,0.18)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      r.fillStyle = gr; r.fillRect(x, 0, wd, len);
+    }
+    // 细颗粒
+    for (let i = 0; i < size * 3; i++) {
+      m.fillStyle = rand() < 0.5 ? `rgba(60,52,42,${speck * 0.7})` : `rgba(255,255,250,${speck})`;
+      const rr = 0.6 + rand() * 1.6;
+      m.fillRect(rand() * w, rand() * h, rr, rr);
+    }
+  });
+}
+
+// 宿舍窗玻璃：上浅下深的天空反射 + 斜向云影 + 底部室内暗部；
+// BoxGeometry 每面 UV 0..1，一张图正好对应一扇窗。roughnessMap 让反光不整片均匀。
+export function windowGlassSurface({
+  width = 256, height = 256, seed = 7,
+  top = '#93aec4', mid = '#5b7b93', bottom = '#324759',
+} = {}) {
+  const rand = rng(seed);
+  const map = canvasTexture(width, height, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, top);
+    g.addColorStop(0.45, mid);
+    g.addColorStop(0.8, bottom);
+    g.addColorStop(1, '#2a3b4a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // 斜向天空反光带（压低透明度，避免每扇窗像贴了同一张反光贴纸）
+    ctx.save();
+    ctx.globalAlpha = 0.15;
+    ctx.fillStyle = '#e9f3ff';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      const x = rand() * w;
+      const wd = 16 + rand() * 42;
+      ctx.moveTo(x, 0); ctx.lineTo(x + wd, 0);
+      ctx.lineTo(x + wd - h * 0.5, h); ctx.lineTo(x - h * 0.5, h);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+    // 云团高光
+    for (let i = 0; i < 3; i++) {
+      const cx = rand() * w; const cy = rand() * h * 0.5; const rr = 20 + rand() * 50;
+      const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);
+      rg.addColorStop(0, 'rgba(240,247,255,0.30)');
+      rg.addColorStop(1, 'rgba(240,247,255,0)');
+      ctx.fillStyle = rg; ctx.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
+    }
+    // 室内窗帘/暗部隐约的竖向明暗（下半部）
+    ctx.fillStyle = 'rgba(18,26,34,0.16)';
+    ctx.fillRect(0, h * 0.62, w, h * 0.38);
+  });
+  const roughnessMap = canvasTexture(width, height, (ctx, w, h) => {
+    ctx.fillStyle = '#101010'; ctx.fillRect(0, 0, w, h);
+    const r2 = rng(seed + 13);
+    for (let i = 0; i < 8; i++) {
+      const x = r2() * w; const y = r2() * h; const rr = 30 + r2() * 70;
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, rr);
+      rg.addColorStop(0, 'rgba(255,255,255,0.22)');
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg; ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+  }, { srgb: false });
+  return { map, roughnessMap };
+}
+
 // 兼容旧调用：只要颜色图
 export function glassTexture(opts = {}) {
   return glassSurface(opts).map;
