@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
 // 程序化立面贴图：给「逐栋还原」的标杆楼用。
-// 约定：tile / brick 贴图 1 张 = 1 m × 1 m，ExtrudeGeometry 的 UV 本身以米为单位，
-// 所以 repeat 保持 1 即可得到真实尺度的砖缝和瓷砖缝；BoxGeometry 每个面 UV 0..1，
-// 小构件（柱、门套）直接用，大构件请改用其它材质。
+// 约定：tile / brick 贴图 1 张 = 1 m × 1 m，ExtrudeGeometry 的 UV 本身就是米；
+// BoxGeometry 需要按尺寸缩放 UV（见 Canteen2.box 的 meterUV）。
+// 每种材质一次生成三张：color / roughness / bump，让砖缝和瓷砖缝有真实的凹凸和反光差，
+// 颜色取样自实拍（review-vr-18 / canteen2-vr-far）。
 function rng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -14,125 +15,244 @@ function rng(seed) {
   };
 }
 
-export function canvasTexture(width, height, paint, { repeat, clamp = false, anisotropy = 8 } = {}) {
+export function canvasTexture(width, height, paint, { repeat, clamp = false, anisotropy = 8, srgb = true } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   paint(ctx, width, height);
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   texture.wrapS = texture.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   if (repeat) texture.repeat.set(repeat[0], repeat[1]);
   texture.anisotropy = anisotropy;
   return texture;
 }
 
-// 5 cm 奶油色小方砖（1 m × 1 m / 20 × 20 片）：二食堂檐口招牌带、层间带、柱面
-export function tileTexture({
+// 一次画三张（颜色 / 粗糙度 / 凹凸），三张共享同一套随机数，砖缝位置严格对齐
+function surfaceSet(size, paint) {
+  const make = (srgb, fill) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    fill(ctx);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    return texture;
+  };
+  let m; let r; let b;
+  const map = make(true, (ctx) => { m = ctx; });
+  const roughnessMap = make(false, (ctx) => { r = ctx; });
+  const bumpMap = make(false, (ctx) => { b = ctx; });
+  paint(m, r, b, size, size);
+  m = r = b = null;
+  return { map, roughnessMap, bumpMap };
+}
+
+// 5 cm 奶油色小方砖（1 m × 1 m / 20 × 20 片）：二食堂檐口招牌带、层间带、柱面。
+// 实拍颜色偏暖白/米白（不是米黄），砖缝浅灰棕。
+export function tileSurface({
   size = 1024, tiles = 20, seed = 11,
-  colors = ['#e3d8c2', '#e7ddc8', '#dfd4bd', '#eae1cd', '#dcd0b8'],
-  grout = '#c9bca4',
+  colors = ['#eae2d3', '#ede5d7', '#e5dccb', '#f0e8da', '#e2d8c6'],
+  grout = '#c0b5a2',
+  roughTile = 0.62,
 } = {}) {
-  return canvasTexture(size, size, (ctx, w, h) => {
+  return surfaceSet(size, (m, r, b, w, h) => {
     const rand = rng(seed);
-    ctx.fillStyle = grout;
-    ctx.fillRect(0, 0, w, h);
     const step = w / tiles;
-    const gap = Math.max(1, Math.round(size * 0.0022));
-    const edge = Math.max(1, Math.round(step * 0.06));
+    const gap = Math.max(1, Math.round(size * 0.003));
+    const edge = Math.max(1, Math.round(step * 0.09));
+    m.fillStyle = grout; m.fillRect(0, 0, w, h);
+    r.fillStyle = '#f0f0f0'; r.fillRect(0, 0, w, h); // 砖缝最粗糙
+    b.fillStyle = '#181818'; b.fillRect(0, 0, w, h); // 砖缝最低
     for (let row = 0; row < tiles; row++) {
       for (let col = 0; col < tiles; col++) {
         const x = col * step;
         const y = row * step;
-        ctx.fillStyle = colors[Math.floor(rand() * colors.length)];
-        ctx.fillRect(x + gap, y + gap, step - gap * 2, step - gap * 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.07)';
-        ctx.fillRect(x + gap, y + gap, step - gap * 2, edge);
-        ctx.fillStyle = 'rgba(0,0,0,0.05)';
-        ctx.fillRect(x + gap, y + step - gap - edge, step - gap * 2, edge);
+        const inner = step - gap * 2;
+        // 颜色：整块砖略有明暗 + 上亮下暗的釉面过渡
+        m.fillStyle = colors[Math.floor(rand() * colors.length)];
+        m.fillRect(x + gap, y + gap, inner, inner);
+        m.fillStyle = 'rgba(255,255,255,0.16)';
+        m.fillRect(x + gap, y + gap, inner, edge);
+        m.fillStyle = 'rgba(120,100,70,0.11)';
+        m.fillRect(x + gap, y + step - gap - edge, inner, edge);
+        m.fillStyle = 'rgba(255,255,255,0.08)';
+        m.fillRect(x + gap, y + gap, edge, inner);
+        m.fillStyle = 'rgba(90,75,55,0.08)';
+        m.fillRect(x + step - gap - edge, y + gap, edge, inner);
+        // 粗糙度：釉面砖 0.45–0.75 随机，比砖缝光滑
+        const rv = Math.round(Math.min(1, Math.max(0.3, roughTile + (rand() - 0.5) * 0.22)) * 255);
+        r.fillStyle = `rgb(${rv},${rv},${rv})`;
+        r.fillRect(x + gap, y + gap, inner, inner);
+        // 凹凸：砖面微凸，四周留一圈斜坡
+        const bv = Math.round(190 + rand() * 45);
+        b.fillStyle = `rgb(${bv},${bv},${bv})`;
+        const inset = Math.ceil(edge * 0.45);
+        b.fillRect(x + gap + inset, y + gap + inset, inner - inset * 2, inner - inset * 2);
+        b.fillStyle = 'rgba(255,255,255,0.30)';
+        b.fillRect(x + gap, y + gap, inner, Math.ceil(edge * 0.4));
+        b.fillStyle = 'rgba(0,0,0,0.28)';
+        b.fillRect(x + gap, y + step - gap - Math.ceil(edge * 0.4), inner, Math.ceil(edge * 0.4));
       }
     }
-    for (let i = 0; i < size * 2; i++) {
-      ctx.fillStyle = rand() < 0.5 ? 'rgba(70,60,45,0.035)' : 'rgba(255,255,255,0.035)';
-      const r = 0.5 + rand() * 2.0;
-      ctx.fillRect(rand() * w, rand() * h, r, r);
+    // 轻微污渍/雨痕：颜色压暗一点，同时把粗糙度抬高
+    for (let i = 0; i < 26; i++) {
+      const x = rand() * w; const y = rand() * h; const len = 40 + rand() * 160; const wd = 4 + rand() * 14;
+      const g = m.createLinearGradient(x, y, x, y + len);
+      g.addColorStop(0, 'rgba(96,82,60,0.07)');
+      g.addColorStop(1, 'rgba(96,82,60,0)');
+      m.fillStyle = g; m.fillRect(x, y, wd, len);
+      const gr = r.createLinearGradient(x, y, x, y + len);
+      gr.addColorStop(0, 'rgba(255,255,255,0.22)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      r.fillStyle = gr; r.fillRect(x, y, wd, len);
     }
   });
 }
 
-// 蓝色幕墙玻璃：竖向天空渐变 + 柔和的云影反光，配合 surface='glass' 的菲涅尔/分格提亮
-export function glassTexture({ width = 512, height = 512, seed = 5 } = {}) {
-  return canvasTexture(width, height, (ctx, w, h) => {
-    const rand = rng(seed);
+// 蓝色幕墙玻璃：竖向天空渐变 + 斜向云影反光；另出一张粗糙度图打破「整面塑料」
+export function glassSurface({ width = 512, height = 512, seed = 5 } = {}) {
+  const rand = rng(seed);
+  const map = canvasTexture(width, height, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#8fbbe3');
-    g.addColorStop(0.32, '#4f8ec9');
-    g.addColorStop(0.7, '#2f66a3');
-    g.addColorStop(1, '#1f4b80');
+    g.addColorStop(0, '#a9c9e6');
+    g.addColorStop(0.3, '#6a9fd4');
+    g.addColorStop(0.68, '#3d75b1');
+    g.addColorStop(1, '#2a5a94');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    // 斜向天空反光带
+    // 斜向天空/云反光带：玻璃幕墙反射天空时不是均匀蓝
     ctx.save();
-    ctx.globalAlpha = 0.16;
-    ctx.fillStyle = '#dcecff';
-    for (let i = 0; i < 5; i++) {
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = '#e8f2ff';
+    for (let i = 0; i < 6; i++) {
       ctx.beginPath();
       const x = rand() * w;
-      const wd = 40 + rand() * 90;
+      const wd = 30 + rand() * 100;
       ctx.moveTo(x, 0);
       ctx.lineTo(x + wd, 0);
-      ctx.lineTo(x + wd - h * 0.55, h);
-      ctx.lineTo(x - h * 0.55, h);
+      ctx.lineTo(x + wd - h * 0.6, h);
+      ctx.lineTo(x - h * 0.6, h);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
-    // 细颗粒噪点，避免纯色发假
-    for (let i = 0; i < 2200; i++) {
-      ctx.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(10,30,60,0.05)';
+    // 大片柔和云影（径向渐变）
+    ctx.save();
+    for (let i = 0; i < 5; i++) {
+      const cx = rand() * w; const cy = rand() * h * 0.6; const rr = 60 + rand() * 130;
+      const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);
+      rg.addColorStop(0, 'rgba(235,244,255,0.26)');
+      rg.addColorStop(1, 'rgba(235,244,255,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
+    }
+    ctx.restore();
+    for (let i = 0; i < 1200; i++) {
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(10,30,60,0.04)';
       ctx.fillRect(rand() * w, rand() * h, 1 + rand() * 2, 1 + rand() * 2);
     }
   });
+  const roughnessMap = canvasTexture(width, height, (ctx, w, h) => {
+    const rand2 = rng(seed + 101);
+    ctx.fillStyle = '#0d0d0d'; // 基础粗糙度 ≈ 0.05
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14; i++) {
+      const x = rand2() * w; const y = rand2() * h; const rr = 40 + rand2() * 120;
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, rr);
+      rg.addColorStop(0, 'rgba(255,255,255,0.16)'); // 局部 haze，粗糙度升到 ~0.09
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+    for (let i = 0; i < 30; i++) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.lineWidth = 1 + rand2() * 2;
+      const x = rand2() * w;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + (rand2() - 0.5) * 30, h); ctx.stroke();
+    }
+  }, { srgb: false });
+  return { map, roughnessMap };
 }
 
-// 红棕色清水砖墙（1 m × 1 m / 4 列 × 14 行）：砖约 25 cm × 7 cm
-export function brickTexture({
+// 兼容旧调用：只要颜色图
+export function glassTexture(opts = {}) {
+  return glassSurface(opts).map;
+}
+
+// 兼容旧调用：只要颜色图
+export function tileTexture(opts = {}) {
+  return tileSurface(opts).map;
+}
+
+// 红棕色清水砖墙（1 m × 1 m / 4 列 × 14 行）：砖约 25 cm × 7 cm，颜色取自实拍砖墙
+export function brickSurface({
   size = 1024, cols = 4, rows = 14, seed = 23,
-  colors = ['#9d4b31', '#a9553a', '#b05c3e', '#97452c', '#a65136', '#b26044'],
-  mortar = '#bfa98e',
+  colors = ['#9c4f36', '#a65a3f', '#964830', '#aa5f44', '#8f442d', '#a3563b'],
+  mortar = '#c2b29e',
 } = {}) {
-  return canvasTexture(size, size, (ctx, w, h) => {
+  return surfaceSet(size, (m, r, b, w, h) => {
     const rand = rng(seed);
-    ctx.fillStyle = mortar;
-    ctx.fillRect(0, 0, w, h);
+    m.fillStyle = mortar; m.fillRect(0, 0, w, h);
+    r.fillStyle = '#f2f2f2'; r.fillRect(0, 0, w, h); // 勾缝粗糙
+    b.fillStyle = '#1a1a1a'; b.fillRect(0, 0, w, h); // 勾缝凹陷
     const bw = w / cols;
     const bh = h / rows;
-    const gap = Math.max(2, Math.round(size * 0.003));
+    const gap = Math.max(2, Math.round(size * 0.0035));
     const hl = Math.max(1, Math.round(bh * 0.12));
+    const bevel = Math.max(1, Math.round(bh * 0.09));
     for (let row = 0; row < rows; row++) {
       const off = row % 2 ? bw / 2 : 0;
       for (let col = -1; col <= cols; col++) {
         const color = colors[Math.floor(rand() * colors.length)];
+        const rough = Math.round((0.72 + rand() * 0.2) * 255);
+        const bump = Math.round(185 + rand() * 55);
         for (const wrap of [0, w, -w]) {
           const x = col * bw + off + wrap;
           const y = row * bh;
           if (x + bw < 0 || x > w) continue;
-          ctx.fillStyle = color;
-          ctx.fillRect(x + gap, y + gap, bw - gap * 2, bh - gap * 2);
-          ctx.fillStyle = 'rgba(255,235,215,0.10)';
-          ctx.fillRect(x + gap, y + gap, bw - gap * 2, hl);
-          ctx.fillStyle = 'rgba(0,0,0,0.16)';
-          ctx.fillRect(x + gap, y + bh - gap - hl, bw - gap * 2, hl);
+          // 颜色
+          m.fillStyle = color;
+          m.fillRect(x + gap, y + gap, bw - gap * 2, bh - gap * 2);
+          m.fillStyle = 'rgba(255,235,215,0.10)';
+          m.fillRect(x + gap, y + gap, bw - gap * 2, hl);
+          m.fillStyle = 'rgba(0,0,0,0.16)';
+          m.fillRect(x + gap, y + bh - gap - hl, bw - gap * 2, hl);
+          // 粗糙度：每块砖不同，砖面比勾缝光滑
+          r.fillStyle = `rgb(${rough},${rough},${rough})`;
+          r.fillRect(x + gap, y + gap, bw - gap * 2, bh - gap * 2);
+          // 凹凸：砖面凸起，四周倒角
+          b.fillStyle = `rgb(${bump},${bump},${bump})`;
+          b.fillRect(x + gap + bevel, y + gap + bevel, bw - gap * 2 - bevel * 2, bh - gap * 2 - bevel * 2);
+          b.fillStyle = 'rgba(255,255,255,0.22)';
+          b.fillRect(x + gap, y + gap, bw - gap * 2, bevel);
+          b.fillStyle = 'rgba(0,0,0,0.25)';
+          b.fillRect(x + gap, y + bh - gap - bevel, bw - gap * 2, bevel);
         }
       }
     }
-    for (let i = 0; i < size * 5; i++) {
-      ctx.fillStyle = rand() < 0.55 ? 'rgba(40,20,10,0.08)' : 'rgba(255,220,190,0.06)';
-      const r = 0.6 + rand() * 2.4;
-      ctx.fillRect(rand() * w, rand() * h, r, r);
+    // 雨水冲刷留下的竖向色差
+    for (let i = 0; i < 14; i++) {
+      const x = rand() * w; const len = 60 + rand() * 220; const wd = 8 + rand() * 26;
+      const g = m.createLinearGradient(0, 0, 0, len);
+      g.addColorStop(0, 'rgba(50,25,15,0.10)');
+      g.addColorStop(1, 'rgba(50,25,15,0)');
+      m.fillStyle = g; m.fillRect(x, 0, wd, len);
+    }
+    for (let i = 0; i < size * 4; i++) {
+      m.fillStyle = rand() < 0.55 ? 'rgba(40,20,10,0.07)' : 'rgba(255,220,190,0.05)';
+      const rr = 0.6 + rand() * 2.0;
+      m.fillRect(rand() * w, rand() * h, rr, rr);
     }
   });
+}
+
+// 兼容旧调用：只要颜色图
+export function brickTexture(opts = {}) {
+  return brickSurface(opts).map;
 }
 
 // 光伏阵列（一张贴图 = 8 × 4 块组件）

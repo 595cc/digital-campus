@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  tileTexture, brickTexture, pvTexture, glassTexture, makeSignTexture,
+  tileSurface, brickSurface, glassSurface, pvTexture, makeSignTexture,
   drawSpacedText, measureSpacedText, roundRect,
 } from './FacadeTextures.js';
 
@@ -29,38 +29,60 @@ export class Canteen2 {
     this.building = building;
     this.customFinish = true;
 
-    const tileMap = tileTexture({});
-    const brickMap = brickTexture({});
-    const slabMap = tileTexture({
+    // 程序化 PBR 贴图组（颜色 + 粗糙度 + 凹凸）；颜色取自实拍 review-vr-18 / canteen2-vr-far
+    const tileSet = tileSurface({});
+    const brickSet = brickSurface({});
+    const slabSet = tileSurface({
       tiles: 3, seed: 31,
-      colors: ['#b9b4aa', '#c1bcb2', '#b2ada3', '#c6c1b7'], grout: '#8f8a80',
+      colors: ['#b9b4aa', '#c1bcb2', '#b2ada3', '#c6c1b7'], grout: '#8f8a80', roughTile: 0.8,
     });
+    const glassSet = glassSurface({});
     const mat = (opts) => new THREE.MeshStandardMaterial({
-      roughness: 0.86, metalness: 0, side: THREE.DoubleSide, ...opts,
+      roughness: 1, metalness: 0, side: THREE.DoubleSide, ...opts,
     });
 
-    this.wall = mat({ map: brickMap, roughness: 0.9 }); // 首层内缩核心墙 / 幕墙背后的墙
-    this.wallLight = mat({ map: tileMap, roughness: 0.82 }); // 顶部方砖带
-    this.trim = mat({ map: tileMap, roughness: 0.82 }); // 雨棚板、招牌带、层间带
-    this.pier = mat({ map: tileMap, roughness: 0.8, color: 0xf4eddc }); // 外廊方柱：奶油小方砖
-    this.brick = mat({ map: brickMap, roughness: 0.9 }); // 转角砖柱、檐底
-    this.metal = mat({ color: 0xeceae3, roughness: 0.42, metalness: 0.35 }); // 白色铝板 / 窗框 / 屋面设备
-    this.yellow = mat({ color: 0xd8b03c, roughness: 0.5, metalness: 0.15 }); // 金色压条
-    this.red = mat({ color: 0xbf2a22, roughness: 0.55 }); // 导视牌红柱
+    // 方砖/砖墙：roughness 交给 roughnessMap（砖面 0.5–0.75、砖缝 0.95），bumpMap 做砖缝凹陷
+    this.wall = mat({ ...brickSet, bumpScale: 0.9, envMapIntensity: 0.45 }); // 首层内缩核心墙 / 幕墙背后的墙
+    this.wallLight = mat({ ...tileSet, bumpScale: 0.7, envMapIntensity: 0.55 }); // 顶部方砖带
+    this.trim = mat({ ...tileSet, bumpScale: 0.7, envMapIntensity: 0.55 }); // 雨棚板、招牌带、层间带
+    this.pier = mat({ ...tileSet, bumpScale: 0.7, envMapIntensity: 0.55 }); // 外廊方柱：奶油小方砖
+    this.brick = mat({ ...brickSet, bumpScale: 0.9, envMapIntensity: 0.45 }); // 转角砖柱、檐底
+    for (const m of [this.wall, this.wallLight, this.trim, this.pier, this.brick]) m.userData.meterUV = 1;
+
+    // 场景 environmentIntensity 白天只有 0.18，金属/玻璃必须按材质量级补偿 envMapIntensity 才有反射
+    this.metal = mat({ color: 0xe9e7e1, roughness: 0.36, metalness: 0.4, envMapIntensity: 3.2 }); // 白色铝板 / 窗框 / 屋面设备
+    this.steel = mat({ color: 0xd0d4d6, roughness: 0.34, metalness: 0.3, envMapIntensity: 3.2 }); // 扶梯拉丝不锈钢桁架
+    this.steelDark = mat({ color: 0x686e72, roughness: 0.5, metalness: 0.3, envMapIntensity: 2.2 }); // 扶梯梯级
+    this.handrail = mat({ color: 0xe2e5e7, roughness: 0.22, metalness: 0.35, envMapIntensity: 3.6 }); // 扶手带（实拍为亮银白）
+    this.yellow = mat({ color: 0xd8b03c, roughness: 0.42, metalness: 0.3, envMapIntensity: 3.0 }); // 金色压条
+    this.red = mat({ color: 0xb92c25, roughness: 0.5, metalness: 0, envMapIntensity: 1.2 }); // 导视牌红柱
     this.glass = new THREE.MeshStandardMaterial({
-      map: glassTexture({}), color: 0xffffff, roughness: 0.06, metalness: 0.45, envMapIntensity: 1.25,
+      ...glassSet, color: 0xffffff, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.5,
+      side: THREE.DoubleSide,
     });
     this.glass.userData.surface = 'glass';
     this.darkGlass = new THREE.MeshStandardMaterial({
-      color: 0x2a4a5c, roughness: 0.08, metalness: 0.5, envMapIntensity: 1.0,
+      color: 0x223e4e, roughness: 0.06, metalness: 0.7, envMapIntensity: 4.8,
     });
     this.stepDark = mat({ color: 0x3b4448, roughness: 0.6, metalness: 0.3 });
     this.skyGlass = new THREE.MeshStandardMaterial({
-      color: 0x35637f, roughness: 0.1, metalness: 0.5, envMapIntensity: 1.1,
+      color: 0x3a6b88, roughness: 0.08, metalness: 0.55, envMapIntensity: 4.2,
     });
-    this.panel = mat({ map: pvTexture({}), roughness: 0.32, metalness: 0.3 });
-    this.roof = mat({ color: 0xc7c4bb, roughness: 0.95 });
-    this.base = mat({ map: slabMap, roughness: 0.9 });
+    this.panel = mat({ map: pvTexture({}), roughness: 0.28, metalness: 0.45, envMapIntensity: 3.2 });
+    this.roof = mat({ color: 0xc7c4bb, roughness: 0.92, envMapIntensity: 0.3 });
+    this.base = mat({ ...slabSet, bumpScale: 0.5, envMapIntensity: 0.4 });
+    this.base.userData.meterUV = 1;
+    // 扶梯栏板：通透带一点青绿（实拍玻璃反射行道树），不参与合批
+    this.escGlass = new THREE.MeshStandardMaterial({
+      color: 0xa9cfc9, transparent: true, opacity: 0.42, roughness: 0.06, metalness: 0.3,
+      envMapIntensity: 5.0, side: THREE.DoubleSide, depthWrite: false,
+    });
+    // 扶梯雨棚：乳白半透明玻璃（实拍棚下是亮白色透光顶，加点自发光模拟透光）
+    this.canopyGlass = new THREE.MeshStandardMaterial({
+      color: 0xecf1f2, transparent: true, opacity: 0.96, roughness: 0.45, metalness: 0,
+      envMapIntensity: 1.0, side: THREE.DoubleSide, depthWrite: false,
+      emissive: 0x87949a, emissiveIntensity: 0.4,
+    });
 
     this.group.position.set(building.x, 0, building.z);
     this.poly = dedupe(building.polygon.map(([x, z]) => [x - building.x, z - building.z]));
@@ -87,7 +109,10 @@ export class Canteen2 {
   }
 
   box(w, h, d, material, x, y, z, rotY = 0) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    // 瓷砖/砖墙贴图 1 张 = 1 m，BoxGeometry 的 UV 是 0..1/面，按面尺寸换算成米
+    if (material.userData?.meterUV) scaleBoxUV(geo, w, h, d);
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     return this.add(mesh);
@@ -377,83 +402,230 @@ export class Canteen2 {
     put(makeSignTexture(180, 620, paintPylon), 0.62, 2.75, 0.94, 2.2, pylonOff + 0.37);
   }
 
+  // 室外自动扶梯：依据实拍（review-vr-18 扶梯口 + canteen2-vr-far）重建。
+  // 实景：两台并排（一上一下），拉丝不锈钢桁架侧板、通透玻璃栏板、亮银扶手带，30° 倾角；
+  // 下端为不锈钢台面 + 梳齿板，入口旁立红色海报牌和白色告示牌；上端穿入二层门洞（奶油砖招牌带开口）；
+  // 上方是白色钢桁架 + 乳白半透明玻璃雨棚，外沿两根白色钢柱落地。
   buildEscalator(edge) {
-    const { len, rot, at } = edge;
-    const tLow = 0.52;
-    const tHigh = 0.80;
-    const off = 2.45;
-    const [x0, z0] = at(tLow, off);
-    const [x1, z1] = at(tHigh, off);
-    const run = Math.hypot(x1 - x0, z1 - z0);
-    const rise = CANOPY_TOP - PLINTH;
-    const slopeLen = Math.hypot(run, rise);
-    const theta = (tHigh > tLow ? 1 : -1) * Math.atan2(rise, run);
-    const cx = (x0 + x1) / 2;
-    const cz = (z0 + z1) / 2;
-    const cy = PLINTH + rise / 2;
+    const { len, rot, nx, nz, dx, dz, at } = edge;
+    const rise = CANOPY_TOP - PLINTH; // 4.64 m
+    const theta = Math.PI / 6; // 室外扶梯国标 30°
+    const run = rise / Math.tan(theta); // 8.04 m
+    const slopeLen = rise / Math.sin(theta); // 9.28 m
+    const off = 2.85; // 扶梯中线离短墙外皮（留出檐口挑出）
+    const tLow = 0.555; // 下端：靠近西南转角（红色导视牌旁）
+    const [bx0, bz0] = at(tLow, off);
+    const e = new THREE.Vector3(dx / len, 0, dz / len); // 沿墙向南
+    const n = new THREE.Vector3(nx, 0, nz); // 朝外法线
+    const up = new THREE.Vector3(0, 1, 0);
+    const P0 = new THREE.Vector3(bx0, PLINTH, bz0);
+    const SL = e.clone().multiplyScalar(Math.cos(theta)).addScaledVector(up, Math.sin(theta)); // 沿坡向上
+    const NR = up.clone().multiplyScalar(Math.cos(theta)).addScaledVector(e, -Math.sin(theta)); // 垂直斜面
     const quat = new THREE.Quaternion()
       .setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), theta));
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot);
 
-    // 沿斜面的构件：局部 x 沿扶梯上行方向，局部 y 为法向，局部 z 为横向
-    const local = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(quat);
-    const part = (w, h, d, mat, lx, ly, lz) => {
+    const sp = (u, yOff = 0, zOff = 0) => P0.clone()
+      .addScaledVector(SL, u).addScaledVector(NR, yOff).addScaledVector(n, zOff);
+    const hp = (s, y, zOff = 0) => P0.clone()
+      .addScaledVector(e, s).addScaledVector(up, y - PLINTH).addScaledVector(n, zOff);
+
+    // 沿斜面的构件（局部 x 沿坡、y 垂直斜面、z 朝外）
+    const sloped = (mat, w, h, d, u, yOff, zOff) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      const o = local(lx, ly, lz);
-      mesh.position.set(cx + o.x, cy + o.y, cz + o.z);
+      mesh.position.copy(sp(u, yOff, zOff));
       mesh.quaternion.copy(quat);
       return this.add(mesh);
     };
+    // 水平构件（局部 x 沿墙）
+    const level = (mat, w, h, d, s, y, zOff, q = qYaw) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.copy(hp(s, y, zOff));
+      mesh.quaternion.copy(q);
+      return this.add(mesh);
+    };
+    // 沿局部 x 的圆柱（扶手带圆顶）
+    const railCyl = (mat, length, r, sOrU, y, zOff, slopedPart) => {
+      const geo = new THREE.CylinderGeometry(r, r, length, 12);
+      geo.rotateZ(Math.PI / 2); // 轴从 y 转到 x
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(slopedPart ? sp(sOrU, y, zOff) : hp(sOrU, y, zOff));
+      mesh.quaternion.copy(slopedPart ? quat : qYaw);
+      return this.add(mesh);
+    };
+    const ballCap = (s, y, zOff) => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 8), this.handrail);
+      mesh.position.copy(hp(s, y, zOff));
+      return this.add(mesh);
+    };
 
-    // 桁架底板
-    part(slopeLen, 0.34, 2.0, this.metal, 0, -0.17, 0);
-    // 踏步
-    const steps = 26;
-    for (let i = 0; i < steps; i++) {
-      const lx = -slopeLen / 2 + 0.35 + (i * (slopeLen - 0.7)) / (steps - 1);
-      part(0.34, 0.1, 1.5, this.stepDark, lx, 0.06, 0);
-    }
-    // 两侧栏板：白色基座 + 灰玻璃 + 白色扶手
-    for (const s of [-1, 1]) {
-      part(slopeLen, 0.42, 0.14, this.metal, 0, 0.31, s * 1.02);
-      part(slopeLen, 0.56, 0.06, this.glass, 0, 0.8, s * 1.02);
-      part(slopeLen, 0.09, 0.16, this.metal, 0, 1.12, s * 1.02);
-    }
-    // 斜向玻璃顶棚
-    part(slopeLen + 0.9, 0.14, 2.7, this.metal, 0.1, 2.6, 0);
-    part(slopeLen + 0.9, 0.1, 0.18, this.metal, 0.1, 2.5, 1.3);
-    part(slopeLen + 0.9, 0.1, 0.18, this.metal, 0.1, 2.5, -1.3);
+    const W = 1.0; // 单台梯级净宽
+    const units = [-0.62, 0.62]; // 两台并排中心
+    const N = 20;
+    const tread = run / N;
+    const tanT = Math.tan(theta);
 
-    // 底端支撑柱
-    for (const s of [-1, 1]) {
-      const o = local(slopeLen / 2 - 1.1, 0, s * 1.15);
-      const top = cy + o.y + 2.45;
-      this.box(0.2, top, 0.2, this.metal, cx + o.x, top / 2, cz + o.z);
+    for (const zc of units) {
+      // ── 桁架：两侧不锈钢侧板 + 底板 ──
+      for (const s of [-1, 1]) {
+        const zSide = zc + s * (W / 2 + 0.07);
+        sloped(this.steel, slopeLen, 0.66, 0.14, slopeLen / 2, -0.19, zSide);
+      }
+      sloped(this.steel, slopeLen, 0.1, W + 0.28, slopeLen / 2, -0.6, zc);
+
+      // ── 梯级：踏面水平、每级带前后黄色警示边 ──
+      for (let i = 0; i < N; i++) {
+        const s = (i + 0.5) * tread;
+        const y = PLINTH + s * tanT;
+        level(this.steelDark, 0.42, 0.2, W - 0.16, s, y - 0.1, zc);
+        level(this.yellow, 0.05, 0.016, W - 0.22, s - tread / 2 + 0.035, y + 0.01, zc);
+        level(this.yellow, 0.05, 0.016, W - 0.22, s + tread / 2 - 0.035, y + 0.01, zc);
+      }
+
+      // ── 栏板：玻璃 + 不锈钢裙板/盖板 + 亮银扶手带 ──
+      for (const s of [-1, 1]) {
+        const zSide = zc + s * (W / 2 - 0.02);
+        sloped(this.steel, slopeLen, 0.34, 0.16, slopeLen / 2, 0.19, zSide); // 裙板/内盖板
+        sloped(this.escGlass, slopeLen - 0.3, 0.62, 0.035, slopeLen / 2, 0.67, zSide); // 玻璃栏板
+        sloped(this.steel, slopeLen, 0.06, 0.13, slopeLen / 2, 0.99, zSide); // 扶手底座
+        sloped(this.handrail, slopeLen, 0.07, 0.15, slopeLen / 2, 1.06, zSide); // 扶手带
+        railCyl(this.handrail, slopeLen, 0.062, slopeLen / 2, 1.105, zSide, true); // 圆顶
+
+        // 下端水平段（入口候梯段 s: -2.25 → 0）
+        level(this.steel, 2.25, 0.34, 0.16, -1.125, PLINTH + 0.19, zSide);
+        level(this.escGlass, 2.2, 0.62, 0.035, -1.15, PLINTH + 0.67, zSide);
+        level(this.steel, 2.25, 0.06, 0.13, -1.125, PLINTH + 0.99, zSide);
+        level(this.handrail, 2.25, 0.07, 0.15, -1.125, PLINTH + 1.06, zSide);
+        railCyl(this.handrail, 2.25, 0.062, -1.125, PLINTH + 1.105, zSide, false);
+        ballCap(-2.25, PLINTH + 1.105, zSide);
+
+        // 上端水平段（二层平台 s: run → run + 1.5）
+        level(this.steel, 1.5, 0.34, 0.16, run + 0.75, CANOPY_TOP + 0.19, zSide);
+        level(this.escGlass, 1.5, 0.62, 0.035, run + 0.75, CANOPY_TOP + 0.67, zSide);
+        level(this.steel, 1.5, 0.06, 0.13, run + 0.75, CANOPY_TOP + 0.99, zSide);
+        level(this.handrail, 1.5, 0.07, 0.15, run + 0.75, CANOPY_TOP + 1.06, zSide);
+        railCyl(this.handrail, 1.5, 0.062, run + 0.75, CANOPY_TOP + 1.105, zSide, false);
+        ballCap(run + 1.5, CANOPY_TOP + 1.105, zSide);
+      }
+
+      // ── 下端机舱围板（盖住桁架入土处）+ 梳齿板 ──
+      level(this.steel, 2.5, 0.52, W + 0.28, -1.1, PLINTH - 0.2, zc);
+      level(this.yellow, 0.16, 0.03, W - 0.24, 0.06, PLINTH + 0.055, zc); // 梳齿警示条
     }
 
-    // 底端进站平台（向远离上端的方向延伸）
-    {
-      const dxb = (x0 - x1) / run;
-      const dzb = (z0 - z1) / run;
-      this.box(2.6, 0.42, 2.7, this.metal, x0 + dxb * 1.15, 0.21, z0 + dzb * 1.15, rot);
+    // 入口地台（不锈钢台面，覆盖两台）
+    level(this.steel, 2.35, 0.08, 2.74, -1.2, PLINTH + 0.03, 0);
+
+    // ── 桁架下支撑钢柱（外沿一排两根）──
+    for (const zOff of [-1.19, 1.19]) {
+      const base = sp(slopeLen * 0.6, -0.66, zOff);
+      const h = Math.max(0.2, base.y);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, h, 0.16), this.metal);
+      mesh.position.set(base.x, h / 2, base.z);
+      mesh.rotation.y = rot;
+      this.add(mesh);
     }
 
-    // 顶端二层平台与门洞
-    const [lx1, lz1] = at(tHigh, off - 1.2);
-    this.box(3.4, 0.32, 3.2, this.metal, lx1, CANOPY_TOP - 0.16, lz1, rot);
-    // 平台外沿玻璃栏板
-    this.box(3.4, 1.0, 0.08, this.glass,
-      lx1 + edge.nx * 1.55, CANOPY_TOP + 0.5, lz1 + edge.nz * 1.55, rot);
-    // 招牌带面外挂门洞，保证从广场可见
-    const mx = (edge.a[0] + edge.b[0]) / 2;
-    const mz = (edge.a[1] + edge.b[1]) / 2;
-    const dist = Math.abs((mx - this.c[0]) * edge.nx + (mz - this.c[1]) * edge.nz);
+    // ── 上端二层平台（从墙面到梯外沿）──
+    level(this.base, 2.3, 0.16, 4.5, run + 1.15, CANOPY_TOP - 0.08, -0.62);
+    // 平台外沿玻璃栏板 + 扶手
+    level(this.escGlass, 2.1, 0.75, 0.035, run + 1.1, CANOPY_TOP + 0.55, 1.55);
+    level(this.handrail, 2.1, 0.07, 0.15, run + 1.1, CANOPY_TOP + 0.99, 1.55);
+    railCyl(this.handrail, 2.1, 0.062, run + 1.1, CANOPY_TOP + 1.035, 1.55, false);
+    // 平台下方立柱（外沿两根）
+    for (const s of [run + 0.3, run + 1.9]) {
+      const p = hp(s, 0, 1.42);
+      const h = CANOPY_TOP - 0.12;
+      this.box(0.18, h, 0.18, this.metal, p.x, h / 2, p.z);
+    }
+
+    // ── 二层门洞（开在奶油砖招牌带上）──
+    const dist = Math.abs((edge.at(0.5, 0)[0] - this.c[0]) * nx + (edge.at(0.5, 0)[1] - this.c[1]) * nz);
+    const tPortal = tLow + (run + 1.15) / len;
     const portalOff = dist * 0.06 + 0.05;
-    const [pxp, pzp] = at(tHigh, portalOff);
-    this.box(2.6, 1.5, 0.16, this.darkGlass, pxp, CANOPY_TOP + 0.85, pzp, rot);
-    this.box(3.0, 0.28, 0.26, this.metal, pxp, CANOPY_TOP + 1.66, pzp, rot);
-    this.box(0.24, 1.82, 0.26, this.metal, at(tHigh - 1.5 / len, portalOff)[0], CANOPY_TOP + 0.91, at(tHigh - 1.5 / len, portalOff)[1], rot);
-    this.box(0.24, 1.82, 0.26, this.metal, at(tHigh + 1.5 / len, portalOff)[0], CANOPY_TOP + 0.91, at(tHigh + 1.5 / len, portalOff)[1], rot);
+    const doorW = 2.4;
+    const doorH = 2.35;
+    const [pxp, pzp] = at(tPortal, portalOff);
+    this.box(doorW, doorH, 0.2, this.darkGlass, pxp, CANOPY_TOP + doorH / 2, pzp, rot);
+    this.box(doorW + 0.55, 0.26, 0.32, this.metal, pxp, CANOPY_TOP + doorH + 0.13, pzp, rot);
+    for (const s of [-1, 1]) {
+      const [jx, jz] = at(tPortal + s * (doorW / 2 + 0.14) / len, portalOff);
+      this.box(0.28, doorH + 0.26, 0.32, this.metal, jx, CANOPY_TOP + doorH / 2 + 0.13, jz, rot);
+    }
+
+    // ── 雨棚：白色钢桁架 + 乳白半透明玻璃，朝外约 12° 找坡（实拍棚顶外低内高、挂在檐口下）──
+    const tilt = 0.2;
+    const sA = run * 0.34;
+    const sB = run + 2.5;
+    const Lc = sB - sA;
+    const sC = (sA + sB) / 2;
+    const zIn = -1.05; // 靠墙侧（檐口招牌带外皮之外）
+    const zOut = 2.75; // 外挑超过扶梯外沿，实拍棚檐伸到梯外侧
+    const zRoofC = (zIn + zOut) / 2;
+    const depthRoof = zOut - zIn;
+    const yRoofC = 6.13;
+    const yRoof = (z) => yRoofC - (z - zRoofC) * Math.tan(tilt);
+    const qRoof = qYaw.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), tilt));
+    // 玻璃面
+    {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(Lc, 0.04, depthRoof), this.canopyGlass);
+      mesh.position.copy(hp(sC, yRoofC, zRoofC));
+      mesh.quaternion.copy(qRoof);
+      this.add(mesh);
+    }
+    // 纵向次梁（3 道）+ 横向椽条（每 1.3 m 一道）
+    for (const z of [zIn + 0.15, zRoofC, zOut - 0.15]) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(Lc, 0.08, 0.1), this.metal);
+      mesh.position.copy(hp(sC, yRoof(z) - 0.09, z));
+      mesh.quaternion.copy(qRoof);
+      this.add(mesh);
+    }
+    for (let s = sA + 0.1; s <= sB; s += 1.3) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, depthRoof + 0.12), this.metal);
+      mesh.position.copy(hp(s, yRoofC - 0.115, zRoofC));
+      mesh.quaternion.copy(qRoof);
+      this.add(mesh);
+    }
+    // 外沿三角桁架（下弦 + 上弦 + 竖杆 + 斜腹杆），实拍白色人字桁架
+    {
+      const zT = zOut - 0.05;
+      const yLow = yRoof(zT) - 0.12;
+      const hTr = 0.55;
+      level(this.metal, Lc, 0.1, 0.1, sC, yLow, zT);
+      level(this.metal, Lc, 0.1, 0.1, sC, yLow + hTr, zT);
+      const panels = Math.round(Lc / 1.3);
+      const pw = Lc / panels;
+      for (let i = 0; i <= panels; i++) {
+        const s = sA + i * pw;
+        level(this.metal, 0.07, hTr, 0.07, s, yLow + hTr / 2, zT);
+        if (i < panels) {
+          const ang = Math.atan2(hTr, pw) * (i % 2 ? -1 : 1);
+          const dq = qYaw.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), ang));
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(pw, hTr), 0.06, 0.06), this.metal);
+          mesh.position.copy(hp(s + pw / 2, yLow + hTr / 2, zT));
+          mesh.quaternion.copy(dq);
+          this.add(mesh);
+        }
+      }
+    }
+    // 雨棚外沿两根白色钢柱落地
+    for (const s of [sA + 0.55, sB - 0.35]) {
+      const p = hp(s, 0, zOut - 0.05);
+      const h = yRoof(zOut - 0.05) - 0.15;
+      this.box(0.16, h, 0.16, this.metal, p.x, h / 2, p.z);
+    }
+
+    // ── 入口围挡：外沿矮墙 + 红色海报牌 + 两块立式告示牌（实拍扶梯口）──
+    level(this.base, 2.5, 0.52, 0.3, -1.2, PLINTH + 0.26, 1.62);
+    level(this.metal, 2.6, 0.06, 0.38, -1.2, PLINTH + 0.55, 1.62);
+    level(this.red, 0.85, 0.6, 0.05, -1.6, PLINTH + 1.05, 1.12);
+    level(this.red, 0.85, 0.6, 0.05, -0.55, PLINTH + 1.05, 1.12);
+    for (const z of [-0.55, 0.55]) {
+      const p = hp(-2.75, 0, z);
+      this.box(0.55, 0.78, 0.05, this.metal, p.x, PLINTH + 0.39, p.z, rot + Math.PI / 2 + z * 0.3);
+      this.box(0.45, 0.3, 0.06, this.yellow, p.x, PLINTH + 0.52, p.z, rot + Math.PI / 2 + z * 0.3);
+    }
   }
 
   buildRoof() {
@@ -664,10 +836,11 @@ function paintPylon(ctx, w, h) {
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 54px "Microsoft YaHei", sans-serif';
-  const chars = '手机贴膜手机维修手机配件';
+  ctx.font = '700 50px "Microsoft YaHei", sans-serif';
+  // 实拍（review-vr-18 扶梯口红色立柱）：手擀现烤中国汉堡开创者
+  const chars = '手擀现烤中国汉堡开创者';
   for (let i = 0; i < chars.length; i++) {
-    ctx.fillText(chars[i], w / 2, 58 + i * 64);
+    ctx.fillText(chars[i], w / 2, 48 + i * 52);
   }
 }
 
@@ -748,6 +921,20 @@ function ensureCCW(pts) {
     area += x1 * y2 - x2 * y1;
   }
   return area < 0 ? pts.slice().reverse() : pts;
+}
+
+// BoxGeometry 每面 UV 0..1 → 按面尺寸换算成米（贴图 1 张 = 1 m）
+function scaleBoxUV(geo, w, h, d) {
+  const uv = geo.attributes.uv;
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
+  for (let f = 0; f < 6; f++) {
+    const [du, dv] = faces[f];
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * du, uv.getY(i) * dv);
+    }
+  }
+  uv.needsUpdate = true;
 }
 
 // 去掉闭合多边形末尾重复的首点，避免零长度边
