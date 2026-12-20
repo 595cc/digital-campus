@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import data from '../../_ref/landscape-v2.json';
+import data from './campusLandscape.js';
 
 // The far material is cheap and casts no secondary camera rays. Only the nearest
 // lake can render a reflected camera, and only when it occupies real screen area.

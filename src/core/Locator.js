@@ -1,4 +1,4 @@
-import land from '../../_ref/landscape-v2.json';
+import land from '../campus/campusLandscape.js';
 import data from '../../_ref/buildings-v2.json';
 import { stadiumPolygon, pointInPolygon } from '../campus/SiteLayout.js';
 import { primaryLabels } from '../campus/Places.js';

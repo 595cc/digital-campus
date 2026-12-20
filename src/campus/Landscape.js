@@ -1,6 +1,6 @@
 import { crossings,addPedestrianDetails } from './Pedestrian.js';
 import * as THREE from 'three';
-import data from '../../_ref/landscape-v2.json';
+import data from './campusLandscape.js';
 import greenData from '../../_ref/green-v2.json';
 import buildingData from '../../_ref/buildings-v2.json';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';

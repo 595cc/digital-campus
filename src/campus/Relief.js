@@ -1,5 +1,5 @@
 import campus from '../../_ref/buildings-v2.json' with { type: 'json' };
-import land from '../../_ref/landscape-v2.json' with { type: 'json' };
+import land from './campusLandscape.js';
 import { pointInPolygon, stadiumPolygon } from './SiteLayout.js';
 
 // Smooth the DSM residuals between the modelled platforms. All bounds are relative

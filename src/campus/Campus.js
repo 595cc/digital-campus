@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import landscapeData from '../../_ref/landscape-v2.json';
+import landscapeData from './campusLandscape.js';
 import { createLakeLayout, MING_LAKE } from './LakeSite.js';
 import { PhotoDormitory } from './PhotoDormitory.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';

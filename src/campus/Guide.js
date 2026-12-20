@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import land from '../../_ref/landscape-v2.json';
+import land from './campusLandscape.js';
 import { walkingGraph } from './Routes.js';
 import { heightAt, getLakeLayout } from './Terrain.js';
 
