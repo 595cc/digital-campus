@@ -1,32 +1,73 @@
 import * as THREE from 'three';
+import {
+  brickSurface, plasterSurface, windowGlassSurface, glassSurface,
+} from './FacadeTextures.js';
 
-// 笃行楼（U13）白模：按实训楼多角度实景照片还原
+// 笃行楼（U13）还原版：按校方 VR「笃行楼」湖面视角实拍 + 卫星轮廓重建。
 // 平面为绕镜湖西侧的月牙形长楼，湖侧为凹面长立面，6 层；
-// 两端为加高的方形端塔：一端通高玻璃转角，另一端砖墙立“实训中心”竖标；
-// 中部为通高玻璃门厅，门厅上方为高出屋面的玻璃塔；
-// 屋顶女儿墙两侧对称立“博学多能 / 厚德笃行”八个单字，楼名“笃行楼”在入口正上方。
-// 白模只用白/浅灰区分墙体、窗洞与玻璃，不使用任何贴图（楼名、校训为文字面片）。
+// 红砖外墙 + 米白贯穿窗台线脚/窗框 + 蓝灰玻璃窗；两端为加高的红砖端塔：
+// 一端通高蓝玻璃转角，另一端砖墙立竖标；中部为通高蓝玻璃门厅，门厅上方为高出屋面的玻璃塔，
+// 门厅上部嵌圆形校徽盘；屋顶女儿墙两侧对称立“博学多能 / 厚德笃行”八个白色立体字；
+// 入口门楣挂黑底白字 LED 屏“综合布线实训室”。材质用 FacadeTextures 程序化 PBR 贴图组。
 export class Duxing {
   constructor(building) {
     this.group = new THREE.Group();
     this.meshes = [];
     this.building = building;
+    this.customFinish = true; // 自带写实材质，跳过统一调色板
 
     this.H = 20.4; // 主体檐口高度，与 OSM 高度 20.5 一致
     this.towerH = 23.6; // 两端端塔
     this.floorH = 3.1;
     this.rowBase = 3.35; // 首排窗中心高度
 
-    // 白模材质
-    this.wall = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.92 });
-    this.wallLight = new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.9 });
-    this.trim = new THREE.MeshStandardMaterial({ color: 0xfbfaf7, roughness: 0.85 });
-    this.glass = new THREE.MeshStandardMaterial({ color: 0x84949d, roughness: 0.3, metalness: 0.18 });
-    this.curtain = new THREE.MeshStandardMaterial({ color: 0x93a8b2, roughness: 0.26, metalness: 0.2 });
-    this.darkGlass = new THREE.MeshStandardMaterial({ color: 0x5d6c74, roughness: 0.35, metalness: 0.2 });
-    this.base = new THREE.MeshStandardMaterial({ color: 0xb7b6b1, roughness: 0.95 });
-    this.roof = new THREE.MeshStandardMaterial({ color: 0xa7a9a8, roughness: 0.95 });
-    this.hedge = new THREE.MeshStandardMaterial({ color: 0x4f6b45, roughness: 0.95 });
+    const mat = (o) => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
+    const brickSet = brickSurface({
+      cols: 4, rows: 14, seed: 191,
+      colors: ['#9a4532', '#a44e3a', '#8f3d2c', '#ab5642', '#873827', '#9f4936'],
+      mortar: '#c9b6a3',
+    });
+    const creamSet = plasterSurface({ base: '#efe8d8', seed: 193, rough: 0.82 });
+    const trimSet = plasterSurface({ base: '#f5efe1', seed: 195, rough: 0.78 });
+    const baseSet = plasterSurface({ base: '#a9a59c', seed: 197, rough: 0.88 });
+    const roofSet = plasterSurface({ base: '#9d9c98', seed: 199, rough: 0.93 });
+    const winSet = windowGlassSurface({
+      seed: 91, top: '#a9c2d2', mid: '#6d8fa6', bottom: '#3f5d72',
+    });
+    const darkSet = windowGlassSurface({
+      seed: 95, top: '#5a6e7a', mid: '#33434d', bottom: '#1f2c34',
+    });
+    const curtainSet = glassSurface({ seed: 93 });
+    for (const t of [curtainSet.map, curtainSet.roughnessMap]) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(2, 6);
+    }
+
+    this.wall = mat({ ...brickSet, bumpScale: 0.9, envMapIntensity: 0.45 }); // 红砖外墙
+    this.wall.userData.meterUV = 1;
+    this.wallLight = mat({ ...creamSet, envMapIntensity: 0.45 }); // 米白女儿墙/线脚
+    this.wallLight.userData.meterUV = 1;
+    this.trim = mat({ ...trimSet, envMapIntensity: 0.5 }); // 米白窗框/明框/窗台带
+    this.trim.userData.meterUV = 1;
+    this.base = mat({ ...baseSet, envMapIntensity: 0.35 }); // 浅灰花岗岩基座/台阶
+    this.base.userData.meterUV = 1;
+    this.roof = mat({ ...roofSet, envMapIntensity: 0.35 }); // 屋面
+    this.roof.userData.meterUV = 1;
+    this.glass = new THREE.MeshStandardMaterial({
+      ...winSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.4, side: THREE.DoubleSide,
+    }); // 外墙窗玻璃
+    this.glass.userData.surface = 'glass';
+    this.curtain = new THREE.MeshStandardMaterial({
+      ...curtainSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 5.4, side: THREE.DoubleSide,
+    }); // 门厅/端塔/玻璃塔幕墙
+    this.curtain.userData.surface = 'glass';
+    this.darkGlass = new THREE.MeshStandardMaterial({
+      ...darkSet, roughness: 1.0, metalness: 0.55, envMapIntensity: 4.8, side: THREE.DoubleSide,
+    }); // 门厅内衬/玻璃门
+    this.darkGlass.userData.surface = 'glass';
+    this.dark = mat({ color: 0x3f4648, roughness: 0.5, metalness: 0.4, envMapIntensity: 2.2 }); // 深色钢件
+    this.metal = mat({ color: 0xc9cdcc, roughness: 0.3, metalness: 0.55, envMapIntensity: 3.2 }); // 不锈钢拉手
+    this.hedge = mat({ color: 0x4b6a3f, roughness: 0.95, envMapIntensity: 0.3 }); // 绿篱
 
     const poly = building.polygon;
     // 湖侧（凹面）边界：索引 1..9；背侧边界：索引 10..19 + 0
@@ -61,7 +102,9 @@ export class Duxing {
   }
 
   box(w, h, d, material, x, y, z, rotY = 0) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (material?.userData?.meterUV) scaleBoxUV(geo, w, h, d);
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     return this.add(mesh);
@@ -544,7 +587,7 @@ export class Duxing {
     this.box(width, doorTop - baseY - leafH, 0.06, this.curtain, x + nx * doorN, (doorTop + baseY + leafH) / 2, z + nz * doorN, rotY);
     // 拉手
     for (const u of [-0.16, 0.16]) {
-      this.box(0.05, 0.95, 0.05, this.darkGlass, x + ux * u + nx * (doorN + 0.1), 1.95, z + uz * u + nz * (doorN + 0.1), rotY);
+      this.box(0.05, 0.95, 0.05, this.metal, x + ux * u + nx * (doorN + 0.1), 1.95, z + uz * u + nz * (doorN + 0.1), rotY);
     }
     // 门扇底槛
     this.box(4.7, 0.12, 0.18, this.trim, x + nx * (doorN + 0.05), baseY + 0.11, z + nz * (doorN + 0.05), rotY);
@@ -590,25 +633,32 @@ export class Duxing {
     }
   }
 
-  // 入口上方的楼名横匾“笃行楼”
+  // 入口门楣上的黑底白字 LED 横幅屏（实拍显示“综合布线实训室”）
   buildNameSign(x, y, z, nx, nz) {
     const canvas = document.createElement('canvas');
-    canvas.width = 800;
-    canvas.height = 180;
+    canvas.width = 1024;
+    canvas.height = 128;
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#3d4244';
-    ctx.font = 'bold 150px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillStyle = '#0b0d0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // LED 点阵底纹
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    for (let yy = 4; yy < canvas.height; yy += 8) ctx.fillRect(0, yy, canvas.width, 1);
+    ctx.fillStyle = '#f4f1e6';
+    ctx.font = 'bold 82px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('笃行楼', canvas.width / 2, canvas.height / 2 + 6);
+    ctx.fillText('综合布线实训室', canvas.width / 2, canvas.height / 2 + 5);
+    ctx.fillStyle = '#d9b23c';
+    ctx.fillRect(26, 30, 10, canvas.height - 60);
+    ctx.fillRect(canvas.width - 36, 30, 10, canvas.height - 60);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
-    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.35), material);
-    plane.position.set(x, y, z);
+    const material = new THREE.MeshBasicMaterial({ map: texture });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 1.02), material);
+    plane.position.set(x + nx * 0.0, y, z + nz * 0.0);
     plane.rotation.y = Math.atan2(nx, nz);
     this.group.add(plane);
     this.meshes.push(plane);
@@ -632,16 +682,53 @@ export class Duxing {
     canvas.width = 256;
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, 256, 256);
-    ctx.fillStyle = '#5d6c74';
-    ctx.font = 'bold 190px "Microsoft YaHei", "PingFang SC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Z', 128, 134);
+    // 圆形白底盘 + 深蓝刻度环 + 指针（校徽/时钟样式）
+    const cg = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
+    cg.addColorStop(0, '#fbf8ee');
+    cg.addColorStop(0.82, '#f1ead8');
+    cg.addColorStop(1, '#d9d0b9');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(128, 128, 126, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#2c5f8a';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.arc(128, 128, 110, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#c9a050';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(128, 128, 92, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#2c5f8a';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.lineWidth = i % 3 === 0 ? 6 : 3;
+      ctx.beginPath();
+      ctx.moveTo(128 + Math.cos(a) * 82, 128 + Math.sin(a) * 82);
+      ctx.lineTo(128 + Math.cos(a) * 98, 128 + Math.sin(a) * 98);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#23415c';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(128, 128);
+    ctx.lineTo(128, 62);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(128, 128);
+    ctx.lineTo(170, 150);
+    ctx.stroke();
+    ctx.fillStyle = '#c9a050';
+    ctx.beginPath();
+    ctx.arc(128, 128, 10, 0, Math.PI * 2);
+    ctx.fill();
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
-    const glyph = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), material);
+    const glyph = new THREE.Mesh(new THREE.CircleGeometry(0.86, 36), material);
     glyph.position.set(x + nx * 0.06, y, z + nz * 0.06);
     glyph.rotation.y = rotY;
     this.group.add(glyph);
@@ -680,7 +767,7 @@ export class Duxing {
             0.07,
             legH,
             0.07,
-            this.darkGlass,
+            this.dark,
             cx + q.ux * (s * 0.7),
             baseY + legH / 2,
             cz + q.uz * (s * 0.7),
@@ -698,10 +785,14 @@ export class Duxing {
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, 256, 256);
-    ctx.fillStyle = '#3d4244';
     ctx.font = 'bold 210px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(72,82,88,0.85)';
+    ctx.strokeText(char, 128, 132);
+    ctx.fillStyle = '#f2f4f1';
     ctx.fillText(char, 128, 132);
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -729,13 +820,17 @@ export class Duxing {
     canvas.height = 640;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#4c5154';
     ctx.font = `bold ${fontSize}px "Microsoft YaHei", "PingFang SC", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(50,44,40,0.8)';
+    ctx.fillStyle = '#f3efe3';
     const chars = [...text];
     const step = canvas.height / (chars.length + 0.4);
     chars.forEach((char, index) => {
+      ctx.strokeText(char, canvas.width / 2, step * (index + 0.7));
       ctx.fillText(char, canvas.width / 2, step * (index + 0.7));
     });
 
@@ -754,4 +849,17 @@ export class Duxing {
     this.meshes.push(plane);
     plane.userData = this.building;
   }
+}
+
+function scaleBoxUV(geo, w, h, d) {
+  const uv = geo.attributes.uv;
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
+  for (let f = 0; f < 6; f++) {
+    const [du, dv] = faces[f];
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * du, uv.getY(i) * dv);
+    }
+  }
+  uv.needsUpdate = true;
 }
