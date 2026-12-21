@@ -58,6 +58,11 @@ function pointToSegment(p, a, b) {
 }
 const hash2 = (x, z) => { const v = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return v - Math.floor(v); };
 
+// 楼前主入口轴线留空（行道树避让）：笃行楼湖侧正门—台阶—镜湖广场视线通廊。
+export const ENTRANCE_CLEARINGS = Object.freeze([
+  { x: 8.6, z: -360, r: 12.5, note: '笃行楼正门入口广场' },
+]);
+
 // 计算整条路侧绿化位置。返回 {streetTrees:[{road,side,x,z,size,species}], shrubs:[{road,x,z,r}], stats}。
 export function planRoadside({ roads, constraints, lawnLayout, existing = [], portals = [] }) {
   const openings = portals.filter(s => s?.length === 2 && dist(s[0], s[1]) > 0.01);
@@ -96,6 +101,7 @@ export function planRoadside({ roads, constraints, lawnLayout, existing = [], po
         if (!clearOfTrees(pos, 5.2, minGap)) continue;                    // 避开既有树与已定新树（保持通透间距）
         if (!farFromOpening(pos, 5.0)) continue;                          // 避开楼前广场口与斑马线口
         if (roadCorridor(pos, roadIndex, 1.0)) continue;                  // 不落到别的道路或步道上
+        if (ENTRANCE_CLEARINGS.some(c => Math.hypot(pos[0] - c.x, pos[1] - c.z) < c.r)) continue; // 楼前主入口轴线留空
         candidates.push({ x: pos[0], z: pos[1], side: side > 0 ? 'L' : 'R' });
       }
       if (twoSided) {
