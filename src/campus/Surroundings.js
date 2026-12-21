@@ -7,13 +7,35 @@ import { insideGreenPart, pointOnGreen } from './GreenSite.js';
 import { getTreeLibrary } from './TreeLibrary.js';
 import { campusRing, getWallPath } from './WallPath.js';
 import { gateKeepOut } from './CampusGates.js';
+import { addOutskirts, sliceByStation } from './Outskirts.js';
+import { addWallBelt, addStreetTrees } from './Belt.js';
+import { addContextBlocks } from './ContextBlocks.js';
 
 function randomSequence(seed) {
   return () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296);
 }
 const roadWidth = {primary:14, secondary:16, tertiary:12, service:5, residential:7};
 const extent = 1300;
-function regionalMap() {
+// masks：被真实道路几何替换掉的底图路段 { index, s0, s1 }，平涂时跳过，避免和路面重影
+function ctxRoadPieces(masks = []) {
+  const byRoad = new Map();
+  for (const m of masks) byRoad.set(m.index, [...(byRoad.get(m.index) || []), m]);
+  const length = (pts) => pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0);
+  return roads.map((r, index) => {
+    const total = length(r.points);
+    const cuts = (byRoad.get(index) || []).map((m) => [Math.max(0, m.s0), Math.min(total, m.s1)]).sort((a, b) => a[0] - b[0]);
+    const pieces = [];
+    let at = 0;
+    for (const [a, b] of cuts) {
+      if (a - at > 0.5) pieces.push(sliceByStation(r.points, at, a));
+      at = Math.max(at, b);
+    }
+    if (total - at > 0.5) pieces.push(sliceByStation(r.points, at, total));
+    return { road: r, pieces };
+  });
+}
+
+function regionalMap(masks = []) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = extent*2;
   const ctx = canvas.getContext('2d');
@@ -28,31 +50,84 @@ function regionalMap() {
     ctx.fillStyle = rand()>.6 ? 'rgba(204,197,142,.14)' : 'rgba(68,117,77,.07)';
     ctx.fill();
   }
+  // 墙外肌理：校外不再是单一草绿底，而是田块 / 苗圃 / 林地的拼接（校内部分随后被校内地面几何盖住，画了也无妨）
+  const nearCampus = (x,z) => x>-235 && x<715 && z>-600 && z<575;
+  const FIELD = ['#b4bb7f','#c4c08b','#9caf70','#adba82','#c9c293','#8fa568','#b9b489'];
+  ctx.save();
+  ctx.rotate(0.13);
+  const cosA=Math.cos(0.13), sinA=Math.sin(0.13);
+  const ring=campusRing(buildingData.meta.boundary_m);
+  const nearCampusWorld=(x,z)=> {
+    const wx=x*cosA-z*sinA, wz=x*sinA+z*cosA;
+    // 田块只铺在校外：四角任一点落在围墙以内就不画，避免透过校内地面缝隙露馅
+    return [[0,0],[-40,-28],[40,-28],[-40,28],[40,28],[-40,0],[40,0],[0,-28],[0,28]].some(([dx,dz])=>pointInPolygon([wx+dx,wz+dz],ring));
+  };
+  for (let gz=-1850; gz<1850; gz+=142) {
+    for (let gx=-1850; gx<1850; gx+=158) {
+      const x=gx+(rand()-.5)*38, z=gz+(rand()-.5)*38;
+      if (nearCampusWorld(x,z)) continue;
+      const w=88+rand()*56, d=52+rand()*58;
+      ctx.globalAlpha=.42+rand()*.22;
+      ctx.fillStyle=FIELD[Math.floor(rand()*FIELD.length)];
+      ctx.fillRect(x-w/2,z-d/2,w,d);
+      if (rand()>.35) {
+        // 耕作垄纹
+        ctx.globalAlpha=.10;
+        ctx.strokeStyle=rand()>.5?'#5b6e45':'#6b6340';
+        ctx.lineWidth=1.6;
+        const vertical=rand()>.5, rows=Math.floor((vertical?w:d)/7);
+        ctx.beginPath();
+        for (let k=1;k<rows;k++) {
+          if (vertical) { const xx=x-w/2+k*7; ctx.moveTo(xx,z-d/2+3); ctx.lineTo(xx,z+d/2-3); }
+          else { const zz=z-d/2+k*7; ctx.moveTo(x-w/2+3,zz); ctx.lineTo(x+w/2-3,zz); }
+        }
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+  ctx.globalAlpha=1;
+  // 田埂林带 / 苗圃暗斑：沿田块间空隙撒深绿软斑，打散规则网格感
+  for (let i=0;i<260;i++) {
+    const x=(rand()-.5)*2700, z=(rand()-.5)*2700;
+    if (nearCampus(x,z)) continue;
+    const r=14+rand()*42;
+    ctx.beginPath();
+    ctx.ellipse(x,z,r,r*(.45+rand()*.35),rand()*3.14,0,Math.PI*2);
+    ctx.fillStyle=rand()>.5?'rgba(74,112,72,.20)':'rgba(88,120,78,.13)';
+    ctx.fill();
+  }
   function path(points) {
     ctx.beginPath();
     points.forEach(([x,z],i)=> i ? ctx.lineTo(x,z) : ctx.moveTo(x,z));
   }
   ctx.lineJoin='round';
+  ctx.lineCap='round';
   for (const pond of ponds) {
     path(pond.points);ctx.fillStyle='#4f8b86';ctx.fill();
   }
+  const mapped = ctxRoadPieces(masks);
   for (const [color, margin] of [['#c9bfaa',5],['#898c89',0]]) {
-    for(const r of roads) {
-      path(r.points);ctx.strokeStyle=color;ctx.lineWidth=(roadWidth[r.kind]??5)+margin;ctx.stroke();
+    for(const { road: r, pieces } of mapped) {
+      ctx.strokeStyle=color;ctx.lineWidth=(roadWidth[r.kind]??5)+margin;
+      for (const piece of pieces) { path(piece); ctx.stroke(); }
     }
   }
   ctx.setLineDash([5,5]);
-  for (const r of roads) {
+  for (const { road: r, pieces } of mapped) {
     if ((roadWidth[r.kind]??5)<10) continue;
-    path(r.points);ctx.strokeStyle='#e3dec1';ctx.lineWidth=.75;ctx.stroke();
+    ctx.strokeStyle='#e3dec1';ctx.lineWidth=.75;
+    for (const piece of pieces) { path(piece); ctx.stroke(); }
   }
+  ctx.setLineDash([]);
+  ctx.lineCap='butt';
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace=THREE.SRGBColorSpace;
   tex.anisotropy=4;
   return tex;
 }
 
-function groundTexture(mesh) {
+function groundTexture(mesh, masks) {
   const p=mesh.geometry.attributes.position;
   const uv=new Float32Array(p.count*2);
   for (let i=0; i<p.count; i++) {
@@ -60,11 +135,11 @@ function groundTexture(mesh) {
     uv[i*2+1]=.5-p.getZ(i)/(2*extent);
   }
   mesh.geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
-  mesh.material.map=regionalMap();
+  mesh.material.map=regionalMap(masks);
   mesh.userData.keepGeometry=true;
 }
 
-function exteriorTrees(scene, landscape) {
+function exteriorTrees(scene, landscape, outskirts) {
   const rand=randomSequence(1243);
   const boundary=buildingData.meta.boundary_m;
   // 校外树木不得种进围墙以内（含墙线比边界外移的地带），也避开门区铺装
@@ -74,26 +149,43 @@ function exteriorTrees(scene, landscape) {
     const xs=points.map(p=>p[0]), zs=points.map(p=>p[1]);
     return [Math.min(...xs)-3,Math.max(...xs)+3,Math.min(...zs)-3,Math.max(...zs)+3];
   });
+  // 已有真实几何的校外道路（fromContext：被替换掉的底图道路序号）不再沿底图撒树
+  const builtCtx=new Set((outskirts?.masks||[]).map(m=>m.index));
+  const corridors=outskirts?.corridors||[];
+  // 围墙外 11m 以内不再随机撒树，交给 Belt.js 的墙外绿带行道树
+  const wallPts=getWallPath(boundary).points;
+  const nearWall=(x,z)=>{
+    for(const p of wallPts){ if(Math.abs(p[0]-x)<11&&Math.abs(p[1]-z)<11&&(p[0]-x)**2+(p[1]-z)**2<121) return true; }
+    return false;
+  };
   const segments=[];
   for (const r of roads) {
     r.points.slice(1).forEach(([x,z],i)=>{
       const [a,b]=r.points[i], dx=x-a,dz=z-b,length=Math.hypot(dx,dz);
-      if(length)segments.push({a,b,dx,dz,length,r: (roadWidth[r.kind]??5)*.5+3});
+      if(length)segments.push({a,b,dx,dz,length,r: (roadWidth[r.kind]??5)*.5+3, ctx: builtCtx.has(roads.indexOf(r))});
     });
   }
   const free=(x,z)=>{
     if (Math.abs(x-42)<34 && z< -465 && z> -573) return false;
     if (pointInPolygon([x,z],ring)) return false;
+    if(nearWall(x,z)) return false;
     if(gateZones.some(zone=>pointInPolygon([x,z],zone)))return false;
     if(polys.some(([l,r,n,s])=>x>=l&&x<=r&&z>=n&&z<=s))return false;
+    for (const c of corridors) {
+      for (let i=0;i<c.points.length-1;i++) {
+        const a=c.points[i], b=c.points[i+1], dx=b[0]-a[0], dz=b[1]-a[1], l2=dx*dx+dz*dz||1;
+        const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/l2));
+        if ((x-a[0]-dx*t)**2+(z-a[1]-dz*t)**2 < c.half*c.half) return false;
+      }
+    }
     return !segments.some(({a,b,dx,dz,length,r})=>{
       const t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/length**2));
       return (x-a-t*dx)**2+(z-b-t*dz)**2 < r*r;
     });
   };
   const trees=[];
-  for (const {a,b,dx,dz,length,r} of segments) {
-    if(r<8)continue;
+  for (const {a,b,dx,dz,length,r,ctx} of segments) {
+    if(r<8 || ctx) continue;
     for(let i=5; i<length; i+=10.5){
       for(const sign of [1,-1]){
         const x=a+(dx*i-dz*(r+1)*sign)/length,z=b+(dz*i+dx*(r+1)*sign)/length;
@@ -168,6 +260,12 @@ function exteriorTrees(scene, landscape) {
 }
 
 export function addSurroundings(scene, terrain, landscape) {
-  groundTexture(terrain);
-  exteriorTrees(scene,landscape);
+  const wall = getWallPath(buildingData.meta.boundary_m);
+  const outskirts = addOutskirts(scene, wall);
+  const belt = addWallBelt(scene, wall, outskirts);
+  const streetTrees = addStreetTrees(scene, wall, outskirts);
+  const contextBlocks = addContextBlocks(scene, wall, outskirts);
+  groundTexture(terrain, outskirts.masks);
+  exteriorTrees(scene, landscape, outskirts);
+  return { ...outskirts, belt, streetTrees, contextBlocks };
 }

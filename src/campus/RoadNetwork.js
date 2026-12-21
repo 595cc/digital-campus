@@ -75,9 +75,10 @@ function edgeCuts(a, b) {
 }
 
 export class RoadNetwork {
-  constructor(parent, roads, { exclude = [] } = {}) {
+  constructor(parent, roads, { exclude = [], extraCrossings = [] } = {}) {
     this.roads = roads;
     this.exclude = exclude;
+    this.extraCrossings = extraCrossings;
     this.layout = createRoadLayout(roads, { exclude });
     this.group = new THREE.Group(); this.group.name = 'road-network'; parent.add(this.group);
     const material = new THREE.MeshStandardMaterial({ color: COLORS.roads, roughness: 0.95 });
@@ -125,7 +126,7 @@ export class RoadNetwork {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.96, side: THREE.DoubleSide }));
       mesh.name = name; mesh.receiveShadow = true; this.group.add(mesh);
     }
-    this.crossings = this.findCrossings();
+    this.crossings = [...this.findCrossings(), ...this.extraCrossings.map(({ roadIndex, s }) => this.crossingSite(roadIndex, s))];
     this.addMarkings();
     this.addSidewalks(portals);
     this.addZebraCrossings();
@@ -138,7 +139,7 @@ export class RoadNetwork {
     const dash = 2.6, gap = 4.4, trim = 9, halfW = 0.075;
     const y = i => heightAt(...i) + MING_LAKE.roadLift + 0.018;
     for (const [roadIndex, road] of this.roads.entries()) {
-      if (!(road.width >= 6.5) || road.points.length < 2) continue;
+      if (!(road.width >= 6.5) || road.noMarkings || road.points.length < 2) continue;
       const pts = road.points;
       const closed = pts.length > 2 && Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]) < 0.5;
       const poly = closed ? pts.slice(0, -1) : pts;
@@ -282,6 +283,16 @@ export class RoadNetwork {
     top.userData.keepGeometry = true;
     make('sidewalk-edge', edges, new THREE.MeshStandardMaterial({ color: 0xa9a599, roughness: 0.96, side: THREE.DoubleSide }));
     make('sidewalk-band', bands, new THREE.MeshStandardMaterial({ color: 0xa5a39a, roughness: 0.9, side: THREE.DoubleSide }));
+  }
+
+  // 指定道路里程处的一条斑马线（供给校外道路在门口/广场前手工补过街用）
+  crossingSite(roadIndex, s) {
+    const road = this.roads[roadIndex];
+    const stations = polylineStations(road.points);
+    const { p, dir } = pointAtStation(road.points, stations, s);
+    const nx = -dir[1], nz = dir[0];
+    const at = (along, across) => [p[0] + dir[0] * along + nx * across, p[1] + dir[1] * along + nz * across];
+    return { roadIndex, s, p, dir, at, half: road.width / 2 };
   }
 
   // 路口斑马线位置：在主要道路（宽 ≥ 6m）的每个平交/丁字路口，各进口道退让出路口后各画一条。

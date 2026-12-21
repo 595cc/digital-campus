@@ -51,7 +51,7 @@ export class App {
     this.wallPath=getWallPath(buildings.meta.boundary_m);
     this.wall=new PerimeterWall(this.scene,this.wallPath);
     this.gates=new CampusGates(this.scene,this.wallPath,{roads:landscapeData.roads});
-    addSurroundings(this.scene,ground,this.landscape);
+    this.outskirts=addSurroundings(this.scene,ground,this.landscape);
     const params=new URLSearchParams(location.search);
     if(!params.has('nomerge'))installDormLod(this.campus);
     const t=performance.now();

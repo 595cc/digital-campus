@@ -353,7 +353,8 @@ export class CampusGates {
     const { gate, half, toRoad, across, samples } = opening;
     const valid = samples.filter((s) => s.hit);
     if (valid.length < 2) return;
-    const out = gate.stub ? 13 : 7;
+    // 西南门外 1.1m 就是校外街车行道边线（东门 stub 13m、南门 7m 后接新做的出入道路）
+    const out = gate.stub ? 13 : gate.id === 'southwest' ? 1.1 : 7;
     const row = (d) => valid.map(({ s }) => [gate.center[0] + across[0] * s + toRoad[0] * d, gate.center[1] + across[1] * s + toRoad[1] * d]);
     const rows = [valid.map((s) => s.hit), row(0), row(-out)];
     const positions = [];
