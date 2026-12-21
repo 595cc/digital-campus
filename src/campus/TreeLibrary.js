@@ -128,8 +128,23 @@ class LeafBuilder {
 // 树冠内部的一团「饱满叶团」：位移椭球（低频噪声让轮廓起伏不规则，不是标准圆球）
 // + 顶点色上浅下深 + 按真实米数平铺的密叶底纹。外面再罩基线的叶簇卡片，负责边缘的叶片细节。
 class CanopyBuilder {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
+  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.blobs = []; }
+  // 从内冠中心 o 沿 d 方向打到最外层叶团表面的距离（射线与外推椭球求交，取最远交点）；无交返回 -1
+  hit(o, d) {
+    let best = -1;
+    for (const { c, r } of this.blobs) {
+      const px = (o[0] - c[0]) / r[0], py = (o[1] - c[1]) / r[1], pz = (o[2] - c[2]) / r[2];
+      const vx = d[0] / r[0], vy = d[1] / r[1], vz = d[2] / r[2];
+      const A = vx * vx + vy * vy + vz * vz, B = 2 * (px * vx + py * vy + pz * vz), C = px * px + py * py + pz * pz - 1;
+      const disc = B * B - 4 * A * C;
+      if (disc < 0) continue;
+      const t = (-B + Math.sqrt(disc)) / (2 * A);
+      if (t > best) best = t;
+    }
+    return best;
+  }
   blob(center, rx, ry, rz, seed, segs = [12, 8], shade = 1) {
+    this.blobs.push({ c: center, r: [rx, ry, rz] });
     const rng = makeRng(seed), ph = [rng() * TAU, rng() * TAU, rng() * TAU];
     const g = new THREE.SphereGeometry(1, segs[0], segs[1]);
     // 把球的两极转到侧面，避免俯视时贴图在树冠顶出现放射状收缩纹
@@ -277,44 +292,34 @@ function buildBroadleaf(sp, seed, lite) {
         ld[2] * Math.cos(ang) + (side[2] * Math.cos(phi) + side2[2] * Math.sin(phi)) * Math.sin(ang)]);
       const len2 = len * 0.44 * (0.78 + rng() * 0.42);
       const sec = branchPath(p0, dir2, len2, lite ? 1 : 3, 0.08, [0, 0.02, 0], 0.18, rng);
-      if (!lite) wood.tube(sec.pts, sec.pts.map((_, q) => trunkR * 0.22 * (1 - 0.84 * q / (sec.pts.length - 1))), 3, sp.bark, 0.99);
+      // 二级枝不再画木质部：现在被实心内冠完全包住，画出来只会在树冠外露出细枝
       anchors.push({ p: sec.pts.at(-1), d: sec.dir });
       if (sec.pts.length > 2) anchors.push({ p: sec.pts.at(-2), d: sec.dir });
       // 二级枝末端的虚拟延伸锚点：把叶簇推到树冠外缘
       anchors.push({ p: add(sec.pts.at(-1), mul(sec.dir, len2 * (lite ? 0.3 : 0.42))), d: sec.dir, virtual: true });
     }
   }
+  // 枝梢处的叶团：每根主枝末端各鼓出一团，把枝梢包进内冠里，让轮廓随枝干起伏、不是一颗光球
+  for (let i = 0; i < limbTips.length; i++) {
+    const lc = mix3(center, limbTips[i], 0.72), lr = crownR * 0.48;
+    core.blob(lc, lr, crownH * 0.26, lr, seed + 23 + i * 7, lite ? [8, 5] : [9, 6], 0.98);
+  }
+  // 叶片卡片全部贴在内冠外表面上：均匀取方向打到最外层叶团，落在表面（0~6% 外扩），
+  // 不再用基线那套「沿虚拟锚点向外乱撒」的定位，杜绝脱离树冠、悬在半空的零散叶片。
   const target = lite ? sp.cardsLite : sp.cards;
-  const per = Math.max(1, Math.round(target / anchors.length));
-  let placed = 0;
-  const emit = (p, out, up, clump = 0.6) => {
-    const shade = 0.84 + 0.26 * up;
-    const jit = (rng() - 0.5) * clump;
-    leaves.card([p[0] + jit, p[1] + (rng() - 0.5) * clump * 0.7, p[2] + (rng() - 0.5) * clump],
-      [out[0] + (rng() - 0.5) * 1.3, out[1] * 0.5 + 0.4 + rng() * 0.8, out[2] + (rng() - 0.5) * 1.3],
-      sp.card * (lite ? 1.12 : 1) * (0.7 + rng() * 0.6), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, shade));
-    placed++;
-  };
-  for (const a of anchors) {
-    const out = norm([a.p[0] - center[0], (a.p[1] - center[1]) * 0.6, a.p[2] - center[2]]);
-    const up = Math.max(0, Math.min(1, (a.p[1] - trunkH) / crownH));
-    for (let c = 0; c < per; c++) {
-      const d = a.virtual ? 0.3 + rng() * 0.6 : 0.45 + rng() * 0.55; // 叶簇沿虚拟锚点再外扩
-      emit(add(a.p, mul(out, d)), out, up, crownR * 0.26);
-    }
-  }
-  while (placed < target) {
-    const y = trunkH + crownH * (0.1 + 0.9 * Math.pow(rng(), 0.8));
-    const az = rng() * Math.PI * 2, rr = crownR * (0.4 + 0.62 * rng());
-    const p = [center[0] + Math.sin(az) * rr, y, center[2] + Math.cos(az) * rr];
-    const out = norm([Math.sin(az), (y - center[1]) / crownH * 0.8, Math.cos(az)]);
-    emit(p, out, (y - trunkH) / crownH, crownR * 0.22);
-  }
-  // 枝梢处的叶团：沿主枝末端再鼓出 2–3 团，让内冠轮廓随枝干起伏、不是一颗光球
-  const nLobe = lite ? 2 : 3;
-  for (let i = 0; i < nLobe && limbTips.length; i++) {
-    const tip = limbTips[(i * 2 + 1) % limbTips.length], lc = mix3(center, tip, 0.70), lr = crownR * (lite ? 0.42 : 0.46);
-    core.blob(lc, lr, crownH * 0.25, lr, seed + 23 + i * 7, lite ? [8, 5] : [9, 6], 0.98);
+  for (let i = 0; i < target; i++) {
+    const yy = 1 - 2 * (i + 0.5) / target;
+    const rad = Math.sqrt(Math.max(0, 1 - yy * yy));
+    const az = i * 2.399963 + (rng() - 0.5) * 0.6;
+    const d = norm([Math.cos(az) * rad, yy * 0.9 + 0.06, Math.sin(az) * rad]);
+    let t = core.hit(center, d);
+    if (t < 0) continue;
+    t *= 0.985 + rng() * 0.07;
+    const p = add(center, mul(d, t));
+    const up = Math.max(0, Math.min(1, (p[1] - trunkH) / crownH));
+    leaves.card(p, [d[0] + (rng() - 0.5) * 0.7, d[1] * 0.7 + 0.25 + rng() * 0.5, d[2] + (rng() - 0.5) * 0.7],
+      sp.card * (lite ? 1.12 : 1) * (0.74 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5,
+      tintFor(sp, rng, p[1], 0, 0, up, 0.86 + 0.24 * up));
   }
   return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
@@ -324,14 +329,15 @@ function buildGinkgo(sp, seed, lite) {
   const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder(), core = new CanopyBuilder();
   const H = sp.H * (0.93 + rng() * 0.14), R0 = sp.trunkR * (0.92 + rng() * 0.16);
   const leanA = rng() * Math.PI * 2, lean = sp.lean * (0.5 + rng());
-  const trunk = branchPath([0, 0, 0], [Math.sin(leanA) * lean, 1, Math.cos(leanA) * lean], H * 0.96, lite ? 4 : 7, 0, [0, 0, 0]);
+  const trunk = branchPath([0, 0, 0], [Math.sin(leanA) * lean, 1, Math.cos(leanA) * lean], H * 0.90, lite ? 4 : 7, 0, [0, 0, 0]);
   wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.25 : 1 - 0.93 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, lite ? 0 : 1.2);
   const nB = lite ? 9 : sp.branches, az0 = rng() * Math.PI * 2;
   const cardsAt = [];
   for (let i = 0; i < nB; i++) {
-    const t = 0.3 + 0.68 * (i + 0.5) / nB, y = H * t;
+    const t = 0.3 + 0.58 * (i + 0.5) / nB, y = H * t;
     const az = az0 + i * 2.399 + (rng() - 0.5) * 0.4;
-    const len = (sp.crownR * (1.08 - 0.74 * t) + 0.3) * (0.82 + rng() * 0.36);
+    // 侧枝收短到内冠范围内，避免枝梢从锥形内冠里戳出来
+    const len = (sp.crownR * (1.08 - 0.74 * t) + 0.3) * (0.82 + rng() * 0.36) * 0.52;
     const elev = 0.4 + 0.55 * t + rng() * 0.12;
     const dir = [Math.sin(az) * Math.cos(elev), Math.sin(elev), Math.cos(az) * Math.cos(elev)];
     const br = branchPath([Math.sin(az) * 0.04, y, Math.cos(az) * 0.04], dir, len, lite ? 1 : 3, 0.1, [0, 0.03, 0], 0.16, rng);
@@ -347,14 +353,26 @@ function buildGinkgo(sp, seed, lite) {
     const a = rng() * Math.PI * 2, rr = sp.crownR * 0.34 * rng();
     cardsAt.push({ p: [trunk.pts.at(-1)[0] + Math.sin(a) * rr, H * (0.9 + rng() * 0.12), trunk.pts.at(-1)[2] + Math.cos(a) * rr], out: [Math.sin(a), 1, Math.cos(a)], up: 1 });
   }
-  for (const c of cardsAt) {
-    leaves.card(c.p, [c.out[0] * 0.8 + (rng() - 0.5) * 0.8, 0.45 + rng() * 0.5, c.out[2] * 0.8 + (rng() - 0.5) * 0.8],
-      sp.card * (lite ? 1.12 : 1) * (0.75 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, c.p[1], 0, 0, c.up, 0.9 + 0.2 * c.up));
-  }
-  // 窄长内冠：中段大核 + 顶尖小核
+  // 窄长内冠：中段大核 + 顶尖小核（先建内冠，叶片卡片再贴到内冠外表面）
   const gt = trunk.pts.at(-1);
-  core.blob([gt[0], H * 0.58, gt[2]], sp.crownR * 0.58, H * 0.31, sp.crownR * 0.58, seed + 11, lite ? [10, 6] : [12, 8], 0.98);
+  const gco = [gt[0], H * 0.58, gt[2]];
+  core.blob(gco, sp.crownR * 0.58, H * 0.31, sp.crownR * 0.58, seed + 11, lite ? [10, 6] : [12, 8], 0.98);
   core.blob([gt[0], H * 0.80, gt[2]], sp.crownR * 0.40, H * 0.15, sp.crownR * 0.40, seed + 29, lite ? [8, 5] : [9, 6], 1.02);
+  const target = lite ? sp.cardsLite : sp.cards;
+  for (let i = 0; i < target; i++) {
+    const yy = 1 - 2 * (i + 0.5) / target;
+    const rad = Math.sqrt(Math.max(0, 1 - yy * yy));
+    const az = i * 2.399963 + (rng() - 0.5) * 0.6;
+    const d = norm([Math.cos(az) * rad, yy, Math.sin(az) * rad]);
+    let t = core.hit(gco, d);
+    if (t < 0) continue;
+    t *= 0.985 + rng() * 0.07;
+    const p = add(gco, mul(d, t));
+    const up = Math.max(0, Math.min(1, (p[1] - sp.trunkH) / (H - sp.trunkH)));
+    leaves.card(p, [d[0] * 0.8 + (rng() - 0.5) * 0.7, d[1] * 0.5 + 0.45 + rng() * 0.5, d[2] * 0.8 + (rng() - 0.5) * 0.7],
+      sp.card * (lite ? 1.12 : 1) * (0.75 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5,
+      tintFor(sp, rng, p[1], 0, 0, up, 0.9 + 0.2 * up));
+  }
   return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
 
@@ -385,30 +403,26 @@ function buildOsmanthus(sp, seed, lite) {
       }
     }
   }
-  const target = lite ? sp.cardsLite : sp.cards, per = Math.max(1, Math.round(target / anchors.length));
-  let placed = 0;
-  const emit = (p, out, up) => {
-    leaves.card(p, [out[0] + (rng() - 0.5) * 1.0, out[1] * 0.5 + 0.35 + rng() * 0.6, out[2] + (rng() - 0.5) * 1.0],
-      sp.card * (lite ? 1.12 : 1) * (0.72 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, 0.84 + 0.26 * up));
-    placed++;
-  };
-  for (const a of anchors) {
-    const out = norm([a.p[0] - center[0], (a.p[1] - center[1]) * 0.6, a.p[2] - center[2]]);
-    const up = Math.max(0, Math.min(1, (a.p[1] - trunkH) / crownH));
-    for (let c = 0; c < per; c++) emit(add(a.p, [(rng() - 0.5) * 1.1, (rng() - 0.4) * 0.9, (rng() - 0.5) * 1.1]), out, up);
-  }
-  while (placed < target) {
-    const y = trunkH + crownH * (0.1 + 0.9 * Math.pow(rng(), 0.75));
-    const az = rng() * Math.PI * 2, rr = crownR * (0.3 + 0.62 * rng());
-    const p = [center[0] + Math.sin(az) * rr, y, center[2] + Math.cos(az) * rr];
-    emit(p, norm([Math.sin(az), (y - center[1]) / crownH * 0.8, Math.cos(az)]), (y - trunkH) / crownH);
-  }
-  // 浑圆内冠 + 枝梢叶团
+  // 浑圆内冠 + 每根枝梢一团（先建内冠，叶片卡片再贴到内冠外表面）
   core.blob(center, crownR * 0.80, crownH * 0.42, crownR * 0.80, seed + 11, lite ? [10, 6] : [12, 8]);
-  const nLobe = lite ? 2 : 3;
-  for (let i = 0; i < nLobe && stemTips.length; i++) {
-    const tip = stemTips[(i * 2 + 1) % stemTips.length], lc = mix3(center, tip, 0.66), lr = crownR * (lite ? 0.40 : 0.44);
+  for (let i = 0; i < stemTips.length; i++) {
+    const lc = mix3(center, stemTips[i], 0.70), lr = crownR * 0.46;
     core.blob(lc, lr, crownH * 0.24, lr, seed + 31 + i * 5, lite ? [8, 5] : [9, 6], 0.98);
+  }
+  const target = lite ? sp.cardsLite : sp.cards;
+  for (let i = 0; i < target; i++) {
+    const yy = 1 - 2 * (i + 0.5) / target;
+    const rad = Math.sqrt(Math.max(0, 1 - yy * yy));
+    const az = i * 2.399963 + (rng() - 0.5) * 0.6;
+    const d = norm([Math.cos(az) * rad, yy * 0.9 + 0.06, Math.sin(az) * rad]);
+    let t = core.hit(center, d);
+    if (t < 0) continue;
+    t *= 0.985 + rng() * 0.07;
+    const p = add(center, mul(d, t));
+    const up = Math.max(0, Math.min(1, (p[1] - trunkH) / crownH));
+    leaves.card(p, [d[0] + (rng() - 0.5) * 0.8, d[1] * 0.5 + 0.35 + rng() * 0.55, d[2] + (rng() - 0.5) * 0.8],
+      sp.card * (lite ? 1.12 : 1) * (0.74 + rng() * 0.48), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5,
+      tintFor(sp, rng, p[1], 0, 0, up, 0.86 + 0.24 * up));
   }
   return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
@@ -433,7 +447,7 @@ function buildCedar(sp, seed, lite) {
       const droop = 0.1 + rng() * 0.14;
       const dir = [Math.sin(az) * Math.cos(droop), -Math.sin(droop) * 0.4, Math.cos(az) * Math.cos(droop)];
       const br = branchPath(tp, dir, L, lite ? 1 : 2, -(0.4 + rng() * 0.4), [0, -0.035, 0]);
-      if (!lite && t < 0.66) wood.tube(br.pts, br.pts.map((_, k) => 0.06 * (1 - 0.75 * k / (br.pts.length - 1)) + 0.012), 3, sp.bark, 0.98);
+      // 侧枝木质部不再画：被锥形内冠包住后只会在锥底露出枯枝
       const n = lite ? 2 : 4;
       for (let c = 0; c < n; c++) {
         const tt = 0.22 + 0.78 * (c / (n - 1 || 1));
@@ -448,15 +462,20 @@ function buildCedar(sp, seed, lite) {
     const a = rng() * Math.PI * 2, rr = rng() * 0.3;
     cards.push({ p: [trunk.pts.at(-1)[0] + Math.sin(a) * rr, H * (0.93 + rng() * 0.08), trunk.pts.at(-1)[2] + Math.cos(a) * rr], az: a, t: 1, size: sp.card * 0.72 });
   }
-  for (const c of cards) {
-    const up = 0.55 + 0.45 * c.t;
-    leaves.card(c.p, [Math.sin(c.az) * 0.35 + (rng() - 0.5) * 0.5, 0.9 + rng() * 0.4, Math.cos(c.az) * 0.35 + (rng() - 0.5) * 0.5],
-      c.size, 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, c.p[1], 0, 0, 0.45 + 0.55 * c.t, 0.86 + 0.24 * c.t));
-  }
   // 塔形内冠：单个收径圆锥，贴合雪松分层侧枝轮廓（底部最宽、梢部收尖）
   const ch = H - sp.trunkH;
   const bt = trunk.pts[0];
-  core.cone([bt[0], sp.trunkH + ch * 0.04, bt[2]], sp.crownR * 0.78, sp.crownR * 0.78, ch * 0.94, seed + 13, lite ? [10, 5] : [14, 7], 1);
+  const coneY = sp.trunkH + ch * 0.04, coneH = ch * 0.94, coneR = sp.crownR * 0.78;
+  core.cone([bt[0], coneY, bt[2]], coneR, coneR, coneH, seed + 13, lite ? [10, 5] : [14, 7], 1);
+  // 叶片卡片贴到锥面：按各自高度的锥径落在表面（低于锥底的几层抬到锥底），不再沿侧枝悬空外挑
+  for (const c of cards) {
+    const ty = Math.max(0.03, Math.min(1, (c.p[1] - coneY) / coneH));
+    const py = coneY + ty * coneH;
+    const rr = coneR * Math.pow(1 - ty, 0.8) * (0.95 + rng() * 0.08);
+    const p = [bt[0] + Math.sin(c.az) * rr, py, bt[2] + Math.cos(c.az) * rr];
+    leaves.card(p, [Math.sin(c.az) * 0.55 + (rng() - 0.5) * 0.45, 0.85 + rng() * 0.35, Math.cos(c.az) * 0.55 + (rng() - 0.5) * 0.45],
+      c.size, 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, 0.45 + 0.55 * c.t, 0.86 + 0.24 * c.t));
+  }
   return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
 
