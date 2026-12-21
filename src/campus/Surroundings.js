@@ -135,17 +135,21 @@ function exteriorTrees(scene, landscape) {
         const geo=lib.lite[species];
         const wood=new THREE.InstancedMesh(geo.wood,lib.matWood,items.length);
         const leaves=new THREE.InstancedMesh(geo.leaves,lib.matLeaf[species],items.length);
+        const core=geo.core?new THREE.InstancedMesh(geo.core,lib.matCanopy[species],items.length):null;
         wood.name='context-tree-wood';leaves.name='context-tree-leaves';
+        if(core)core.name='context-tree-core';
         wood.castShadow=wood.receiveShadow=leaves.castShadow=leaves.receiveShadow=false;
+        if(core)core.castShadow=core.receiveShadow=false;
         items.forEach(([x,z,r],i)=>{
           const k=r/7*(0.95+0.25*rand());
           pose.position.set(x,heightAt(x,z)+0.12,z);pose.scale.set(k,k*(0.9+0.25*rand()),k);pose.rotation.y=rand()*6.28;pose.updateMatrix();
-          wood.setMatrixAt(i,pose.matrix);leaves.setMatrixAt(i,pose.matrix);
-          const v=0.86+rand()*0.2;color.setRGB(v,0.95*v,0.86*v);leaves.setColorAt(i,color);
+          wood.setMatrixAt(i,pose.matrix);leaves.setMatrixAt(i,pose.matrix);if(core)core.setMatrixAt(i,pose.matrix);
+          const v=0.86+rand()*0.2;color.setRGB(v,0.95*v,0.86*v);leaves.setColorAt(i,color);if(core)core.setColorAt(i,color);
         });
         wood.instanceMatrix.needsUpdate=true;leaves.instanceMatrix.needsUpdate=true;if(leaves.instanceColor)leaves.instanceColor.needsUpdate=true;
         wood.computeBoundingSphere();leaves.computeBoundingSphere();
         scene.add(wood,leaves);
+        if(core){core.instanceMatrix.needsUpdate=true;if(core.instanceColor)core.instanceColor.needsUpdate=true;core.computeBoundingSphere();scene.add(core);}
       }
     }
     if(shrubItems.length){

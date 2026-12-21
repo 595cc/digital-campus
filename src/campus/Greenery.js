@@ -69,20 +69,24 @@ export class Greenery {
       const archetype=lib.hero[species][variant];
       const wood=new THREE.InstancedMesh(archetype.wood,lib.matWood,items.length);
       const leaves=new THREE.InstancedMesh(archetype.leaves,lib.matLeaf[species],items.length);
+      const core=archetype.core?new THREE.InstancedMesh(archetype.core,lib.matCanopy[species],items.length):null;
       wood.name='tree-'+species+'-wood-'+variant;leaves.name='tree-'+species+'-leaves-'+variant;
+      if(core)core.name='tree-'+species+'-core-'+variant;
       wood.castShadow=wood.receiveShadow=leaves.castShadow=leaves.receiveShadow=true;
+      if(core)core.castShadow=core.receiveShadow=true;
       items.forEach(({tree,pose},index)=>{
         quaternion.setFromAxisAngle(axis,pose.rotation);
         position.set(tree.x,pose.rootY,tree.z);scale.set(pose.s,pose.sy,pose.s);matrix.compose(position,quaternion,scale);
-        wood.setMatrixAt(index,matrix);leaves.setMatrixAt(index,matrix);
+        wood.setMatrixAt(index,matrix);leaves.setMatrixAt(index,matrix);if(core)core.setMatrixAt(index,matrix);
         // 每株轻微色差：偏黄/偏深 10% 以内
         const t=pose.hash/0x100000000;
         color.setRGB(0.9+0.16*t,0.94+0.1*((pose.hash>>>8&255)/255),0.86+0.16*((pose.hash>>>16&255)/255));
-        leaves.setColorAt(index,color);
+        leaves.setColorAt(index,color);if(core)core.setColorAt(index,color);
       });
       wood.instanceMatrix.needsUpdate=true;leaves.instanceMatrix.needsUpdate=true;if(leaves.instanceColor)leaves.instanceColor.needsUpdate=true;
       wood.computeBoundingSphere();leaves.computeBoundingSphere();
       this.group.add(wood,leaves);
+      if(core){core.instanceMatrix.needsUpdate=true;if(core.instanceColor)core.instanceColor.needsUpdate=true;core.computeBoundingSphere();this.group.add(core);}
     }
   }
 

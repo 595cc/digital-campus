@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildFoliageAtlases, makeRng } from './Foliage.js';
+import { buildFoliageAtlases, buildCanopyTiles, makeRng } from './Foliage.js';
 
 // ── 真实感树木/灌木生成器 ─────────────────────────────────────────────────────
 // 每棵树 = 木质部（主干 + 主枝 + 二级枝的锥形管）+ 叶簇卡片（带叶簇图集的四边形，alphaTest 裁形）。
@@ -7,11 +7,11 @@ import { buildFoliageAtlases, makeRng } from './Foliage.js';
 // 坐标：原点在树干基部、+y 向上；冠幅/高度与旧树同一套 size 尺度（size 7 ≈ 基准树）。
 
 export const TREE_SPECIES = {
-  camphor: { name: '香樟', kind: 'broadleaf', H: 9.8, trunkH: 3.1, trunkR: 0.30, crownR: 3.65, limbElev: 0.92, limbs: 5, secondary: 3, card: 1.28, cards: 210, cardsLite: 74, lean: 0.06, bark: [0.205, 0.17, 0.145] },
-  plane: { name: '法国梧桐', kind: 'broadleaf', H: 11.4, trunkH: 3.8, trunkR: 0.34, crownR: 4.2, limbElev: 0.82, limbs: 5, secondary: 3, card: 1.42, cards: 190, cardsLite: 66, lean: 0.05, bark: [0.31, 0.295, 0.255] },
-  ginkgo: { name: '银杏', kind: 'upright', H: 10.0, trunkH: 2.4, trunkR: 0.26, crownR: 2.35, branches: 16, card: 1.18, cards: 190, cardsLite: 72, lean: 0.02, bark: [0.27, 0.235, 0.20] },
-  osmanthus: { name: '桂花', kind: 'dome', H: 6.2, trunkH: 1.3, trunkR: 0.17, crownR: 2.45, stems: 4, card: 1.02, cards: 200, cardsLite: 68, lean: 0.03, bark: [0.27, 0.235, 0.20] },
-  cedar: { name: '雪松', kind: 'conifer', H: 11.2, trunkH: 1.6, trunkR: 0.27, crownR: 2.9, tiers: 13, perTier: 3, card: 1.32, cards: 200, cardsLite: 58, lean: 0.02, bark: [0.25, 0.20, 0.165] },
+  camphor: { name: '香樟', kind: 'broadleaf', H: 9.8, trunkH: 3.1, trunkR: 0.30, crownR: 3.65, limbElev: 0.92, limbs: 5, secondary: 3, card: 1.08, cards: 140, cardsLite: 46, lean: 0.06, bark: [0.205, 0.17, 0.145] },
+  plane: { name: '法国梧桐', kind: 'broadleaf', H: 11.4, trunkH: 3.8, trunkR: 0.34, crownR: 4.2, limbElev: 0.82, limbs: 5, secondary: 3, card: 1.25, cards: 124, cardsLite: 38, lean: 0.05, bark: [0.31, 0.295, 0.255] },
+  ginkgo: { name: '银杏', kind: 'upright', H: 10.0, trunkH: 2.4, trunkR: 0.26, crownR: 2.35, branches: 16, card: 1.0, cards: 134, cardsLite: 50, lean: 0.02, bark: [0.27, 0.235, 0.20] },
+  osmanthus: { name: '桂花', kind: 'dome', H: 6.2, trunkH: 1.3, trunkR: 0.17, crownR: 2.45, stems: 4, card: 0.9, cards: 145, cardsLite: 44, lean: 0.03, bark: [0.27, 0.235, 0.20] },
+  cedar: { name: '雪松', kind: 'conifer', H: 11.2, trunkH: 1.6, trunkR: 0.27, crownR: 2.9, tiers: 13, perTier: 3, card: 1.2, cards: 165, cardsLite: 34, lean: 0.02, bark: [0.25, 0.20, 0.165] },
 };
 export const SHRUB_SPECIES = { R: 0.72, H: 1.0 };
 
@@ -22,6 +22,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const TAU = Math.PI * 2;
 
 class WoodBuilder {
   constructor() { this.p = []; this.n = []; this.c = []; }
@@ -35,6 +36,9 @@ class WoodBuilder {
         if (i < points.length - 1 && points[i][1] < paint && points[i + 1][1] >= paint) {
           const t = (paint - points[i][1]) / (points[i + 1][1] - points[i][1]);
           P.push(mix3(points[i], points[i + 1], t)); R.push(radii[i] + (radii[i + 1] - radii[i]) * t);
+          // 白灰分界线再补一圈（略高于 paint），让白与树皮之间是硬边而不是渐变
+          const t2 = Math.min(1, t + 0.012 / Math.max(0.05, points[i + 1][1] - points[i][1]));
+          P.push(mix3(points[i], points[i + 1], t2)); R.push(radii[i] + (radii[i + 1] - radii[i]) * t2);
         }
       }
       points = P; radii = R;
@@ -53,7 +57,7 @@ class WoodBuilder {
       }
       const bin = cross(t, normal);
       const ring = [];
-      const rc = paint > 0 && points[i][1] <= paint + 1e-4 ? [0.85, 0.85, 0.815] : color;
+      const rc = paint > 0 && points[i][1] <= paint + 1e-4 ? [0.80, 0.79, 0.75] : color;
       for (let k = 0; k < radial; k++) {
         const a = k / radial * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
         const nx = normal[0] * ca + bin[0] * sa, ny = normal[1] * ca + bin[1] * sa, nz = normal[2] * ca + bin[2] * sa;
@@ -120,6 +124,86 @@ class LeafBuilder {
   }
 }
 
+// ── 实心内冠 ────────────────────────────────────────────────────────────────
+// 树冠内部的一团「饱满叶团」：位移椭球（低频噪声让轮廓起伏不规则，不是标准圆球）
+// + 顶点色上浅下深 + 按真实米数平铺的密叶底纹。外面再罩基线的叶簇卡片，负责边缘的叶片细节。
+class CanopyBuilder {
+  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
+  blob(center, rx, ry, rz, seed, segs = [12, 8], shade = 1) {
+    const rng = makeRng(seed), ph = [rng() * TAU, rng() * TAU, rng() * TAU];
+    const g = new THREE.SphereGeometry(1, segs[0], segs[1]);
+    // 把球的两极转到侧面，避免俯视时贴图在树冠顶出现放射状收缩纹
+    g.rotateX(0.95); g.rotateZ(0.55);
+    const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index.array;
+    const col = [];
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const az = Math.atan2(z, x), lat = Math.asin(Math.max(-1, Math.min(1, y)));
+      const nz = 1 + 0.13 * Math.sin(az * 3 + ph[0]) * Math.cos(lat * 2 + ph[1])
+        + 0.07 * Math.sin(az * 5 - lat * 4 + ph[2]) + 0.05 * Math.sin(lat * 3 + ph[0] * 2)
+        + 0.04 * Math.sin(az * 9 + lat * 7 + ph[1]) + 0.028 * Math.sin(lat * 11 - az * 4 + ph[2]);
+      pos.setXYZ(i, x * rx * nz, (y < 0 ? y * 0.9 : y) * ry * nz, z * rz * nz);
+      const t = Math.max(0, Math.min(1, y * 0.5 + 0.5));
+      let sh = shade * (0.56 + 0.34 * t + 0.08 * y);
+      sh *= 0.92 + 0.16 * Math.sin(x * 9.1 + y * 7.3 + z * 8.7 + ph[0]);
+      sh = Math.max(0.36, Math.min(0.98, sh));
+      col.push(sh * 0.955, sh, sh * 0.90);
+    }
+    g.computeVertexNormals();
+    const ru = Math.max(2, Math.round(rx * 4.4)), rv = Math.max(2, Math.round(ry * 2.4));
+    for (let k = 0; k < idx.length; k++) {
+      const i = idx[k];
+      this.p.push(pos.getX(i) + center[0], pos.getY(i) + center[1], pos.getZ(i) + center[2]);
+      this.n.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+      this.uv.push(uv.getX(i) * ru, uv.getY(i) * rv);
+      this.c.push(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]);
+    }
+    g.dispose();
+  }
+  // 锥形内冠（雪松）：自下而上按 (1-t)^0.8 收径，贴合雪松分层侧枝的轮廓；表面同样带噪声起伏
+  cone(base, rx, rz, h, seed, segs = [14, 7], shade = 1) {
+    const rng = makeRng(seed), ph = [rng() * TAU, rng() * TAU, rng() * TAU];
+    const g = new THREE.ConeGeometry(1, 1, segs[0], segs[1], true);
+    g.translate(0, 0.5, 0);
+    g.rotateY(rng() * TAU);
+    const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index.array;
+    const col = [];
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const az = Math.atan2(z, x);
+      // 原锥体 x/z 半径已是 (1-y)，先还原成单位圆方向再乘目标半径
+      const r0 = Math.max(1e-4, Math.hypot(x, z));
+      const nz = 1 + 0.11 * Math.sin(az * 5 + ph[0]) * Math.sin(y * 7 + ph[1]) + 0.07 * Math.sin(az * 3 + y * 11 + ph[2])
+        + 0.08 * Math.sin(y * 33 + Math.sin(az * 2 + ph[0]) * 1.3);
+      const taper = Math.pow(1 - y, 0.8);
+      pos.setXYZ(i, (x / r0) * rx * taper * nz, y * h, (z / r0) * rz * taper * nz);
+      let sh = shade * (0.52 + 0.42 * y);
+      sh *= 0.92 + 0.16 * Math.sin(x * 8.3 + y * 9.1 + z * 7.7 + ph[0]);
+      sh = Math.max(0.36, Math.min(0.98, sh));
+      col.push(sh * 0.955, sh, sh * 0.90);
+    }
+    g.computeVertexNormals();
+    const ru = Math.max(2, Math.round(rx * 4.2)), rv = Math.max(2, Math.round(h * 0.75));
+    for (let k = 0; k < idx.length; k++) {
+      const i = idx[k];
+      this.p.push(pos.getX(i) + base[0], pos.getY(i) + base[1], pos.getZ(i) + base[2]);
+      this.n.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+      this.uv.push(uv.getX(i) * ru, uv.getY(i) * rv);
+      this.c.push(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]);
+    }
+    g.dispose();
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
 // 弯曲枝条路径：dir 起始方向，lift 为每步重力/趋光修正，curl 为末端下垂/上翘，wobble 为逐段扰动幅度
 function branchPath(p0, dir, len, segs, curl = 0, lift = [0, 0, 0], wobble = 0, rng = null) {
   const pts = [p0];
@@ -141,17 +225,18 @@ function tintFor(sp, rng, y, base, top, upness, shade = 1) {
 
 // ── 阔叶（香樟 / 法桐）──────────────────────────────────────────────────────
 function buildBroadleaf(sp, seed, lite) {
-  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder();
+  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder(), core = new CanopyBuilder();
   const hVar = 0.93 + rng() * 0.14;
   const H = sp.H * hVar, trunkH = sp.trunkH * hVar, trunkR = sp.trunkR * (0.92 + rng() * 0.16);
   const la = rng() * Math.PI * 2, lean = sp.lean * (0.4 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * lean, 1, Math.cos(la) * lean], trunkH, lite ? 3 : 5, (rng() - 0.5) * 0.22);
   const tr = trunk.pts.map((_, i) => i === 0 ? trunkR * 1.28 : trunkR * (1 - 0.36 * i / (trunk.pts.length - 1)));
-  wood.tube(trunk.pts, tr, lite ? 5 : 6, sp.bark, 1, 1.35);
+  wood.tube(trunk.pts, tr, lite ? 5 : 6, sp.bark, 1, lite ? 0 : 1.2);
   const top = trunk.pts.at(-1);
   const crownH = H - trunkH, crownR = sp.crownR * (0.9 + rng() * 0.2);
   const center = [top[0], top[1] + crownH * 0.48, top[2]];
-  const anchors = [];
+  const anchors = [], limbTips = [];
+  core.blob(center, crownR * 0.78, crownH * 0.40, crownR * 0.78, seed + 11, lite ? [10, 6] : [12, 8]);
   const nLimb = lite ? Math.min(4, sp.limbs) : sp.limbs, az0 = rng() * Math.PI * 2;
   const trunkAt = (t) => { // 主干上 t∈[0,1] 处的点（沿折线弧长近似线性）
     const n = trunk.pts.length - 1, k = Math.min(n - 1, Math.floor(t * n)), f = t * n - k;
@@ -173,6 +258,7 @@ function buildBroadleaf(sp, seed, lite) {
     const lr = limb.pts.length;
     wood.tube(limb.pts, limb.pts.map((_, k) => trunkR * (0.56 - 0.1 * i / nLimb) * (1 - 0.82 * k / (lr - 1))), lite ? 3 : 4, sp.bark, 0.96);
     anchors.push({ p: limb.pts.at(-1), d: limb.dir });
+    limbTips.push(limb.pts.at(-1));
     if (!lite) {
       anchors.push({ p: limb.pts[Math.floor(lr * 0.62)], d: limb.dir });
       anchors.push({ p: add(limb.pts.at(-1), mul(limb.dir, len * 0.16)), d: limb.dir, virtual: true });
@@ -206,7 +292,7 @@ function buildBroadleaf(sp, seed, lite) {
     const jit = (rng() - 0.5) * clump;
     leaves.card([p[0] + jit, p[1] + (rng() - 0.5) * clump * 0.7, p[2] + (rng() - 0.5) * clump],
       [out[0] + (rng() - 0.5) * 1.3, out[1] * 0.5 + 0.4 + rng() * 0.8, out[2] + (rng() - 0.5) * 1.3],
-      sp.card * (lite ? 1.3 : 1) * (0.7 + rng() * 0.6), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, shade));
+      sp.card * (lite ? 1.12 : 1) * (0.7 + rng() * 0.6), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, shade));
     placed++;
   };
   for (const a of anchors) {
@@ -224,16 +310,22 @@ function buildBroadleaf(sp, seed, lite) {
     const out = norm([Math.sin(az), (y - center[1]) / crownH * 0.8, Math.cos(az)]);
     emit(p, out, (y - trunkH) / crownH, crownR * 0.22);
   }
-  return { wood: wood.build(), leaves: leaves.build() };
+  // 枝梢处的叶团：沿主枝末端再鼓出 2–3 团，让内冠轮廓随枝干起伏、不是一颗光球
+  const nLobe = lite ? 2 : 3;
+  for (let i = 0; i < nLobe && limbTips.length; i++) {
+    const tip = limbTips[(i * 2 + 1) % limbTips.length], lc = mix3(center, tip, 0.70), lr = crownR * (lite ? 0.42 : 0.46);
+    core.blob(lc, lr, crownH * 0.25, lr, seed + 23 + i * 7, lite ? [8, 5] : [9, 6], 0.98);
+  }
+  return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
 
 // ── 银杏：中央主干 + 轮生斜升侧枝，窄塔形树冠 ─────────────────────────────────
 function buildGinkgo(sp, seed, lite) {
-  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder();
+  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder(), core = new CanopyBuilder();
   const H = sp.H * (0.93 + rng() * 0.14), R0 = sp.trunkR * (0.92 + rng() * 0.16);
   const leanA = rng() * Math.PI * 2, lean = sp.lean * (0.5 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(leanA) * lean, 1, Math.cos(leanA) * lean], H * 0.96, lite ? 4 : 7, 0, [0, 0, 0]);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.25 : 1 - 0.93 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, 1.35);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.25 : 1 - 0.93 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, lite ? 0 : 1.2);
   const nB = lite ? 9 : sp.branches, az0 = rng() * Math.PI * 2;
   const cardsAt = [];
   for (let i = 0; i < nB; i++) {
@@ -257,21 +349,25 @@ function buildGinkgo(sp, seed, lite) {
   }
   for (const c of cardsAt) {
     leaves.card(c.p, [c.out[0] * 0.8 + (rng() - 0.5) * 0.8, 0.45 + rng() * 0.5, c.out[2] * 0.8 + (rng() - 0.5) * 0.8],
-      sp.card * (lite ? 1.3 : 1) * (0.75 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, c.p[1], 0, 0, c.up, 0.9 + 0.2 * c.up));
+      sp.card * (lite ? 1.12 : 1) * (0.75 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, c.p[1], 0, 0, c.up, 0.9 + 0.2 * c.up));
   }
-  return { wood: wood.build(), leaves: leaves.build() };
+  // 窄长内冠：中段大核 + 顶尖小核
+  const gt = trunk.pts.at(-1);
+  core.blob([gt[0], H * 0.58, gt[2]], sp.crownR * 0.58, H * 0.31, sp.crownR * 0.58, seed + 11, lite ? [10, 6] : [12, 8], 0.98);
+  core.blob([gt[0], H * 0.80, gt[2]], sp.crownR * 0.40, H * 0.15, sp.crownR * 0.40, seed + 29, lite ? [8, 5] : [9, 6], 1.02);
+  return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
 
 // ── 桂花：低分枝多干，浑圆密冠 ────────────────────────────────────────────────
 function buildOsmanthus(sp, seed, lite) {
-  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder();
+  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder(), core = new CanopyBuilder();
   const H = sp.H * (0.92 + rng() * 0.16), trunkH = sp.trunkH * (0.9 + rng() * 0.2), R0 = sp.trunkR * (0.92 + rng() * 0.18);
   const la = rng() * Math.PI * 2;
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * 0.05, 1, Math.cos(la) * 0.05], trunkH, lite ? 2 : 3, 0.05);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.3 : 1 - 0.28 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, 1.35);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.3 : 1 - 0.28 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, lite ? 0 : 1.2);
   const top = trunk.pts.at(-1), crownH = H - trunkH, crownR = sp.crownR * (0.9 + rng() * 0.2);
   const center = [top[0], top[1] + crownH * 0.46, top[2]];
-  const anchors = [];
+  const anchors = [], stemTips = [];
   const nStem = lite ? 3 : sp.stems, az0 = rng() * Math.PI * 2;
   for (let i = 0; i < nStem; i++) {
     const az = az0 + i / nStem * Math.PI * 2 + (rng() - 0.5) * 0.5;
@@ -281,6 +377,7 @@ function buildOsmanthus(sp, seed, lite) {
     const stem = branchPath(top, dir, len, lite ? 2 : 3, 0.08, [0, 0.02, 0]);
     wood.tube(stem.pts, stem.pts.map((_, k) => R0 * 0.66 * (1 - 0.8 * k / (stem.pts.length - 1))), lite ? 3 : 4, sp.bark, 0.97);
     anchors.push({ p: stem.pts.at(-1), d: stem.dir });
+    stemTips.push(stem.pts.at(-1));
     if (!lite) {
       for (let j = 0; j < 2; j++) {
         const tt = 0.45 + j * 0.3, p = mix3(stem.pts[0], stem.pts.at(-1), tt);
@@ -292,7 +389,7 @@ function buildOsmanthus(sp, seed, lite) {
   let placed = 0;
   const emit = (p, out, up) => {
     leaves.card(p, [out[0] + (rng() - 0.5) * 1.0, out[1] * 0.5 + 0.35 + rng() * 0.6, out[2] + (rng() - 0.5) * 1.0],
-      sp.card * (lite ? 1.3 : 1) * (0.72 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, 0.84 + 0.26 * up));
+      sp.card * (lite ? 1.12 : 1) * (0.72 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, 0.84 + 0.26 * up));
     placed++;
   };
   for (const a of anchors) {
@@ -306,16 +403,23 @@ function buildOsmanthus(sp, seed, lite) {
     const p = [center[0] + Math.sin(az) * rr, y, center[2] + Math.cos(az) * rr];
     emit(p, norm([Math.sin(az), (y - center[1]) / crownH * 0.8, Math.cos(az)]), (y - trunkH) / crownH);
   }
-  return { wood: wood.build(), leaves: leaves.build() };
+  // 浑圆内冠 + 枝梢叶团
+  core.blob(center, crownR * 0.80, crownH * 0.42, crownR * 0.80, seed + 11, lite ? [10, 6] : [12, 8]);
+  const nLobe = lite ? 2 : 3;
+  for (let i = 0; i < nLobe && stemTips.length; i++) {
+    const tip = stemTips[(i * 2 + 1) % stemTips.length], lc = mix3(center, tip, 0.66), lr = crownR * (lite ? 0.40 : 0.44);
+    core.blob(lc, lr, crownH * 0.24, lr, seed + 31 + i * 5, lite ? [8, 5] : [9, 6], 0.98);
+  }
+  return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
 
 // ── 雪松：直干 + 分层平展（末端微垂）的侧枝 + 水平针叶层 ───────────────────────
 function buildCedar(sp, seed, lite) {
-  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder();
+  const rng = makeRng(seed), wood = new WoodBuilder(), leaves = new LeafBuilder(), core = new CanopyBuilder();
   const H = sp.H * (0.92 + rng() * 0.16), R0 = sp.trunkR * (0.94 + rng() * 0.14);
   const la = rng() * Math.PI * 2, lean = sp.lean * (0.4 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * lean, 1, Math.cos(la) * lean], H * 0.99, lite ? 5 : 9, 0, [0, 0, 0]);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.28 : Math.max(0.05, 1 - 0.96 * i / (trunk.pts.length - 1)))), lite ? 5 : 7, sp.bark, 1, 1.35);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.28 : Math.max(0.05, 1 - 0.96 * i / (trunk.pts.length - 1)))), lite ? 5 : 7, sp.bark, 1, lite ? 0 : 1.2);
   const tiers = lite ? 8 : sp.tiers, perTier = lite ? 3 : sp.perTier;
   const cards = [];
   for (let i = 0; i < tiers; i++) {
@@ -334,7 +438,7 @@ function buildCedar(sp, seed, lite) {
       for (let c = 0; c < n; c++) {
         const tt = 0.22 + 0.78 * (c / (n - 1 || 1));
         const p = mix3(br.pts[0], br.pts.at(-1), Math.min(1, tt));
-        const size = sp.card * (lite ? 1.3 : 1) * (0.62 + 0.5 * (L / sp.crownR)) * (0.8 + rng() * 0.4);
+        const size = sp.card * (lite ? 1.1 : 1) * (0.62 + 0.5 * (L / sp.crownR)) * (0.8 + rng() * 0.4);
         cards.push({ p: [p[0], p[1] + 0.12 * size, p[2]], az, t, size });
       }
     }
@@ -349,7 +453,11 @@ function buildCedar(sp, seed, lite) {
     leaves.card(c.p, [Math.sin(c.az) * 0.35 + (rng() - 0.5) * 0.5, 0.9 + rng() * 0.4, Math.cos(c.az) * 0.35 + (rng() - 0.5) * 0.5],
       c.size, 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, c.p[1], 0, 0, 0.45 + 0.55 * c.t, 0.86 + 0.24 * c.t));
   }
-  return { wood: wood.build(), leaves: leaves.build() };
+  // 塔形内冠：单个收径圆锥，贴合雪松分层侧枝轮廓（底部最宽、梢部收尖）
+  const ch = H - sp.trunkH;
+  const bt = trunk.pts[0];
+  core.cone([bt[0], sp.trunkH + ch * 0.04, bt[2]], sp.crownR * 0.78, sp.crownR * 0.78, ch * 0.94, seed + 13, lite ? [10, 5] : [14, 7], 1);
+  return { wood: wood.build(), leaves: leaves.build(), core: core.build() };
 }
 
 // ── 灌木球（绿篱单元）：基准冠幅半径 0.72m、高 1.0m ────────────────────────────
@@ -391,7 +499,12 @@ let library = null;
 export function getTreeLibrary() {
   if (library) return library;
   const atlases = buildFoliageAtlases();
+  const canopyTiles = buildCanopyTiles();
   const matWood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0, side: THREE.DoubleSide });
+  const matCanopy = {};
+  for (const key of Object.keys(canopyTiles)) {
+    matCanopy[key] = new THREE.MeshStandardMaterial({ map: canopyTiles[key], vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  }
   const matLeaf = {};
   for (const key of Object.keys(atlases)) {
     matLeaf[key] = new THREE.MeshStandardMaterial({
@@ -412,7 +525,7 @@ export function getTreeLibrary() {
           : buildCedar(sp, 211, true);
   }
   const shrub = { hero: [buildShrub(301, false), buildShrub(419, false)], lite: buildShrub(521, true) };
-  library = { atlases, matWood, matLeaf, hero, lite, shrub, tuft: buildTuft() };
+  library = { atlases, canopyTiles, matWood, matLeaf, matCanopy, hero, lite, shrub, tuft: buildTuft() };
   return library;
 }
 
