@@ -19,6 +19,7 @@ import { makePlaces } from '../campus/Places.js';
 import { installDormLod } from '../campus/DormLod.js';
 import { addSurroundings } from '../campus/Surroundings.js';
 import { decorateScene } from '../campus/Finishes.js';
+import { tuneXinnianModel, addXinnianPlaza } from '../campus/XinnianPlaza.js';
 
 export class App {
   constructor(canvas) {
@@ -73,6 +74,8 @@ export class App {
     try {
       const {scene:root}=await new GLTFLoader().loadAsync(c02ModelUrl);
       const {lift}=this.campus.attachBlenderModel(root,'C02');
+      tuneXinnianModel(root);
+      addXinnianPlaza(root);
       decorateScene(root,this.day.night);
       this.campus.releaseBlenderFallback('C02');
       this.blenderModelInfo={id:'C02',meshes:root.children.length,lift};
