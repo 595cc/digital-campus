@@ -87,8 +87,14 @@ function twig(ctx, rng, x0, y0, ang, len, leafLen, wid, hue, sat, lum, perLeaf) 
 }
 
 const CELL = 256, LIMIT = 117;
-// 密实叶簇：twigs 根小枝从中心向外放射，末尾再补一圈中心叶把空档填满。
-function cluster(ctx, rng, { hue, sat, lum, leafLen, wid, twigs, perLeaf, reach = 80 }) {
+// 密实叶簇（实拍参照：香樟/桂花树冠浓密、叶片小而多，看不到枝干空档）：
+// 先铺一层深色底团把中心填实，再放射小枝，外缘补一圈叶片把轮廓做参差，最后叠一层受光的浅色叶。
+function cluster(ctx, rng, { hue, sat, lum, leafLen, wid, twigs, perLeaf, reach = 96 }) {
+  for (let i = 0; i < 18; i++) {
+    const a = rng() * TAU, r = rng() * reach * 0.58;
+    ctx.fillStyle = hsl(hue - 6 + (rng() - 0.5) * 10, sat * 0.9, lum * 0.7 + rng() * 5);
+    ctx.beginPath(); ctx.arc(Math.sin(a) * r, Math.cos(a) * r, leafLen * (0.95 + rng() * 0.75), 0, TAU); ctx.fill();
+  }
   const base = rng() * Math.PI * 2;
   for (let i = 0; i < twigs; i++) {
     const a = base + i * (TAU / twigs) + (rng() - 0.5) * 0.4;
@@ -97,9 +103,22 @@ function cluster(ctx, rng, { hue, sat, lum, leafLen, wid, twigs, perLeaf, reach 
     const len = Math.max(26, Math.min(reach, maxLen)) * (0.86 + rng() * 0.18);
     twig(ctx, rng, Math.sin(a) * r0, Math.cos(a) * r0, a, len, leafLen, wid, hue, sat, lum, perLeaf);
   }
-  for (let i = 0; i < twigs * 2; i++) {
-    const a = rng() * TAU, r = rng() * 26, l = leafLen * (0.8 + rng() * 0.35);
-    ovalLeaf(ctx, Math.sin(a) * r, Math.cos(a) * r, a, l, l * wid, hsl(hue + (rng() - 0.5) * 14, sat, lum - 3 + rng() * 10), hsl(hue - 8, sat * 0.65, lum + 12));
+  for (let i = 0; i < twigs * 2; i++) { // 外缘轮廓
+    const a = rng() * TAU, r = reach * (0.7 + rng() * 0.27), l = leafLen * (0.8 + rng() * 0.4);
+    ovalLeaf(ctx, Math.sin(a) * r, Math.cos(a) * r, a + (rng() - 0.5) * 0.9, l, l * wid, hsl(hue + (rng() - 0.5) * 14, sat, lum - 2 + rng() * 9), hsl(hue - 8, sat * 0.65, lum + 11));
+  }
+  for (let i = 0; i < twigs * 2; i++) { // 中心与受光面
+    const a = rng() * TAU, r = rng() * reach * 0.66, l = leafLen * (0.8 + rng() * 0.35);
+    ovalLeaf(ctx, Math.sin(a) * r, Math.cos(a) * r, a, l, l * wid, hsl(hue + (rng() - 0.5) * 14, sat, lum + 2 + rng() * 10), hsl(hue - 8, sat * 0.65, lum + 14));
+  }
+}
+
+// 掌状/扇形叶簇的深色底团
+function underlay(ctx, rng, hue, sat, lum, reach, size) {
+  for (let i = 0; i < 14; i++) {
+    const a = rng() * TAU, r = rng() * reach * 0.55;
+    ctx.fillStyle = hsl(hue - 6 + (rng() - 0.5) * 10, sat * 0.9, lum * 0.7 + rng() * 5);
+    ctx.beginPath(); ctx.arc(Math.sin(a) * r, Math.cos(a) * r, size * (0.8 + rng() * 0.6), 0, TAU); ctx.fill();
   }
 }
 
@@ -126,46 +145,49 @@ function atlas(drawCell) {
 export function buildFoliageAtlases() {
   return {
     // 香樟：小枝密、叶卵形，深绿
-    camphor: atlas((ctx, rng) => cluster(ctx, rng, { hue: 118, sat: 42, lum: 29, leafLen: 34, wid: 0.48, twigs: 5, perLeaf: 11, reach: 78 })),
-    // 法桐：大掌状叶，3 组叠放
+    camphor: atlas((ctx, rng) => cluster(ctx, rng, { hue: 116, sat: 44, lum: 29, leafLen: 22, wid: 0.5, twigs: 9, perLeaf: 13, reach: 96 })),
+    // 法桐：掌状叶，3 组叠放
     plane: atlas((ctx, rng) => {
+      underlay(ctx, rng, 92, 40, 30, 92, 26);
       const base = rng() * TAU;
       for (let g = 0; g < 3; g++) {
-        const ga = base + g * 2.1 + (rng() - 0.5) * 0.5, gr = g === 0 ? 10 : 40;
+        const ga = base + g * 2.1 + (rng() - 0.5) * 0.5, gr = g === 0 ? 10 : 44;
         const gx = Math.sin(ga) * gr, gy = Math.cos(ga) * gr;
-        const n = g === 0 ? 5 : 4;
+        const n = g === 0 ? 9 : 8;
         for (let i = 0; i < n; i++) {
-          const a = rng() * TAU, r = rng() * 20, len = 48 + rng() * 16;
-          const fill = hsl(88 + rng() * 14, 42, 31 + rng() * 8);
+          const a = rng() * TAU, r = rng() * 26, len = 34 + rng() * 12;
+          const fill = hsl(88 + rng() * 14, 42, 30 + rng() * 10);
           palmateLeaf(ctx, gx + Math.sin(a) * r, gy + Math.cos(a) * r, a * 0.5 + (rng() - 0.5) * 0.8, len, fill, hsl(92, 40, 46, 0.75));
         }
       }
     }),
     // 银杏：扇形叶成团，黄绿
     ginkgo: atlas((ctx, rng) => {
+      underlay(ctx, rng, 72, 48, 34, 90, 22);
       const base = rng() * TAU;
       for (let g = 0; g < 3; g++) {
-        const ga = base + g * 2.1 + (rng() - 0.5) * 0.5, gr = g === 0 ? 8 : 42;
+        const ga = base + g * 2.1 + (rng() - 0.5) * 0.5, gr = g === 0 ? 8 : 44;
         const gx = Math.sin(ga) * gr, gy = Math.cos(ga) * gr;
-        for (let i = 0; i < 9; i++) {
-          const a = rng() * TAU, r = rng() * 24, len = 36 + rng() * 14;
-          fanLeaf(ctx, gx + Math.sin(a) * r, gy + Math.cos(a) * r, a + (rng() - 0.5) * 0.8, len, hsl(66 + rng() * 16, 54, 40 + rng() * 11), hsl(68, 45, 54, 0.8));
+        for (let i = 0; i < 15; i++) {
+          const a = rng() * TAU, r = rng() * 28, len = 26 + rng() * 10;
+          fanLeaf(ctx, gx + Math.sin(a) * r, gy + Math.cos(a) * r, a + (rng() - 0.5) * 0.8, len, hsl(66 + rng() * 16, 54, 39 + rng() * 12), hsl(68, 45, 54, 0.8));
         }
       }
     }),
     // 桂花：叶小而密，墨绿
-    osmanthus: atlas((ctx, rng) => cluster(ctx, rng, { hue: 124, sat: 36, lum: 24, leafLen: 29, wid: 0.36, twigs: 6, perLeaf: 12, reach: 74 })),
+    osmanthus: atlas((ctx, rng) => cluster(ctx, rng, { hue: 124, sat: 38, lum: 25, leafLen: 19, wid: 0.38, twigs: 10, perLeaf: 14, reach: 94 })),
     // 雪松：针叶小枝放射
     cedar: atlas((ctx, rng) => {
+      underlay(ctx, rng, 150, 30, 23, 84, 24);
       const base = rng() * TAU;
-      for (let i = 0; i < 10; i++) {
-        const a = base + i * (TAU / 10) + (rng() - 0.5) * 0.35;
-        const r = 4 + rng() * 20;
+      for (let i = 0; i < 12; i++) {
+        const a = base + i * (TAU / 12) + (rng() - 0.5) * 0.35;
+        const r = 4 + rng() * 22;
         needleSpray(ctx, Math.sin(a) * r, Math.cos(a) * r, a + (rng() - 0.5) * 0.4, 116 + rng() * 34, hsl(150, 30, 23), hsl(148 + rng() * 12, 32, 26 + rng() * 10));
       }
     }),
     // 灌木：小圆叶密球
-    shrub: atlas((ctx, rng) => cluster(ctx, rng, { hue: 108, sat: 46, lum: 31, leafLen: 23, wid: 0.6, twigs: 7, perLeaf: 12, reach: 66 })),
+    shrub: atlas((ctx, rng) => cluster(ctx, rng, { hue: 108, sat: 46, lum: 31, leafLen: 17, wid: 0.62, twigs: 10, perLeaf: 13, reach: 90 })),
     // 草丛：树池里的放射状草叶（根部在下、叶尖朝上）
     tuft: atlas((ctx, rng) => {
       for (let i = 0; i < 64; i++) {

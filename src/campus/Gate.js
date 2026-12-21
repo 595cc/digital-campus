@@ -219,18 +219,7 @@ export class Gate {
       const canopyX = side * (PIER_OUTER + canopyW / 2);
       this.addBox(canopyW, canopyT, canopyD, this.metal, canopyX, houseH + canopyT / 2, houseZ - 0.5);
 
-      // 矮墙 + 金属栏杆，向外延伸 10m
-      const lowLen = 10;
-      const lowX = side * (PIER_OUTER + wallW + houseW + lowLen / 2);
-      this.addBox(lowLen, 1.3, 0.5, this.stoneMaterial(lowLen, 1.3), lowX, 0.65, 0);
-      for (let i = 0; i <= 6; i++) {
-        this.addBox(0.06, 0.95, 0.06, this.metal, side * (PIER_OUTER + wallW + houseW + 0.2 + i * 1.6), 1.78, 0, {
-          cast: false,
-        });
-      }
-      for (const y of [1.75, 2.2]) {
-        this.addBox(lowLen - 0.4, 0.05, 0.05, this.metal, lowX, y, 0, { cast: false });
-      }
+      // 门卫室外端起由整圈围墙接续（PerimeterWall，墙线起点 = 门卫室外端）
     }
   }
 
@@ -245,12 +234,26 @@ export class Gate {
       [-51.6, 0],
     ]);
 
-    // 门内广场：局部 x -51~45.5（96.5m），南接道路 #2 北缘（局部 z=34.5）
+    // 门内广场：局部 x -51~45.5（96.5m），南接道路 #2 北缘（局部 z=34.5，铺装再压进路缘 0.5m 防露缝）
     this.addPaving([
       [-51, 0],
       [45.5, 0],
-      [45.5, 34.5],
-      [-51, 34.5],
+      [45.5, 35],
+      [-51, 35],
+    ]);
+
+    // 门前广场北缘接濂溪大道南缘（铺装顺接）：道路中心线过 (-35.7,-533.0)→(60.9,-537.7)，半宽 7m
+    this.addPaving([
+      [-74.8, -44.1],
+      [67.2, -51.05],
+      [67.2, -39.2],
+      [-74.8, -39.2],
+    ]);
+    this.addDarkPaving([
+      [-74.8, -44.1],
+      [67.2, -51.05],
+      [67.2, -50.7],
+      [-74.8, -43.75],
     ]);
 
     // 深灰分格带：纵向、横向各每 5m 一道（正面实景照：带距 ≈ 景观石长 / 2.7），
@@ -259,17 +262,20 @@ export class Gate {
     const HC = 0.325; // 中央轴线带宽 0.65m 的一半
     const xw = (z) => -51.6 + 0.5918 * z; // 门前广场西缘（z 越北越偏西）
     const xe = (z) => 48.4 - 0.4786 * z; // 门前广场东缘（z 越北越偏东）
+    const zRoad = (x) => -44.1 - 0.04894 * (x + 74.8); // 门前广场北缘（濂溪大道南缘）
     for (let x = -70; x <= 65; x += 5) {
       const h = x === 0 ? HC : H;
       let z1 = 0;
       if (x < -51.6) z1 = Math.min(z1, (x + 51.6) / 0.5918);
       if (x > 48.4) z1 = Math.min(z1, (48.4 - x) / 0.4786);
       if (z1 > -39.2) this.addStrip(x - h, -39.2, x + h, z1);
+      this.addStrip(x - h, zRoad(x) + 0.02, x + h, -39.2); // 向北接到道路
     }
     for (const z of [-5, -10, -15, -20, -25, -30, -35]) this.addStrip(xw(z), z - H, xe(z), z + H);
+    this.addStrip(-74.8, -40 - H, 67.2, -40 + H);
     for (let x = -50; x <= 45; x += 5) {
       const h = x === 0 ? HC : H;
-      this.addStrip(x - h, 0, x + h, 34.5);
+      this.addStrip(x - h, 0, x + h, 35);
     }
     for (const z of [5, 10, 15, 20, 25, 30]) this.addStrip(-51, z - H, 45.5, z + H);
 
@@ -304,6 +310,17 @@ export class Gate {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), this.pavingDark);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set((x0 + x1) / 2, 0.2, (z0 + z1) / 2);
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    drapeGeometry(mesh.geometry, mesh, this.group.position.y);
+  }
+
+  // 深灰收边带：任意四边形轮廓
+  addDarkPaving(points) {
+    const shape = new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), this.pavingDark);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.2;
     mesh.receiveShadow = true;
     this.group.add(mesh);
     drapeGeometry(mesh.geometry, mesh, this.group.position.y);

@@ -5,6 +5,8 @@ import { heightAt } from './Terrain.js';
 import { pointInPolygon } from './SiteLayout.js';
 import { insideGreenPart, pointOnGreen } from './GreenSite.js';
 import { getTreeLibrary } from './TreeLibrary.js';
+import { campusRing, getWallPath } from './WallPath.js';
+import { gateKeepOut } from './CampusGates.js';
 
 function randomSequence(seed) {
   return () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296);
@@ -65,6 +67,9 @@ function groundTexture(mesh) {
 function exteriorTrees(scene, landscape) {
   const rand=randomSequence(1243);
   const boundary=buildingData.meta.boundary_m;
+  // 校外树木不得种进围墙以内（含墙线比边界外移的地带），也避开门区铺装
+  const ring=campusRing(boundary);
+  const gateZones=gateKeepOut(getWallPath(boundary));
   const polys=ponds.map(({points})=>{
     const xs=points.map(p=>p[0]), zs=points.map(p=>p[1]);
     return [Math.min(...xs)-3,Math.max(...xs)+3,Math.min(...zs)-3,Math.max(...zs)+3];
@@ -78,7 +83,8 @@ function exteriorTrees(scene, landscape) {
   }
   const free=(x,z)=>{
     if (Math.abs(x-42)<34 && z< -465 && z> -573) return false;
-    if (pointInPolygon([x,z],boundary)) return false;
+    if (pointInPolygon([x,z],ring)) return false;
+    if(gateZones.some(zone=>pointInPolygon([x,z],zone)))return false;
     if(polys.some(([l,r,n,s])=>x>=l&&x<=r&&z>=n&&z<=s))return false;
     return !segments.some(({a,b,dx,dz,length,r})=>{
       const t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/length**2));

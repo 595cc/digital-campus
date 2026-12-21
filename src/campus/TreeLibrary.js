@@ -7,11 +7,11 @@ import { buildFoliageAtlases, makeRng } from './Foliage.js';
 // 坐标：原点在树干基部、+y 向上；冠幅/高度与旧树同一套 size 尺度（size 7 ≈ 基准树）。
 
 export const TREE_SPECIES = {
-  camphor: { name: '香樟', kind: 'broadleaf', H: 9.8, trunkH: 3.1, trunkR: 0.30, crownR: 3.65, limbElev: 0.92, limbs: 5, secondary: 3, card: 1.08, cards: 125, cardsLite: 42, lean: 0.06, bark: [0.205, 0.17, 0.145] },
-  plane: { name: '法国梧桐', kind: 'broadleaf', H: 11.4, trunkH: 3.8, trunkR: 0.34, crownR: 4.2, limbElev: 0.82, limbs: 5, secondary: 3, card: 1.25, cards: 110, cardsLite: 34, lean: 0.05, bark: [0.31, 0.295, 0.255] },
-  ginkgo: { name: '银杏', kind: 'upright', H: 10.0, trunkH: 2.4, trunkR: 0.26, crownR: 2.35, branches: 16, card: 1.0, cards: 120, cardsLite: 46, lean: 0.02, bark: [0.27, 0.235, 0.20] },
-  osmanthus: { name: '桂花', kind: 'dome', H: 6.2, trunkH: 1.3, trunkR: 0.17, crownR: 2.45, stems: 4, card: 0.9, cards: 130, cardsLite: 40, lean: 0.03, bark: [0.27, 0.235, 0.20] },
-  cedar: { name: '雪松', kind: 'conifer', H: 11.2, trunkH: 1.6, trunkR: 0.27, crownR: 2.9, tiers: 13, perTier: 3, card: 1.2, cards: 150, cardsLite: 30, lean: 0.02, bark: [0.25, 0.20, 0.165] },
+  camphor: { name: '香樟', kind: 'broadleaf', H: 9.8, trunkH: 3.1, trunkR: 0.30, crownR: 3.65, limbElev: 0.92, limbs: 5, secondary: 3, card: 1.28, cards: 210, cardsLite: 74, lean: 0.06, bark: [0.205, 0.17, 0.145] },
+  plane: { name: '法国梧桐', kind: 'broadleaf', H: 11.4, trunkH: 3.8, trunkR: 0.34, crownR: 4.2, limbElev: 0.82, limbs: 5, secondary: 3, card: 1.42, cards: 190, cardsLite: 66, lean: 0.05, bark: [0.31, 0.295, 0.255] },
+  ginkgo: { name: '银杏', kind: 'upright', H: 10.0, trunkH: 2.4, trunkR: 0.26, crownR: 2.35, branches: 16, card: 1.18, cards: 190, cardsLite: 72, lean: 0.02, bark: [0.27, 0.235, 0.20] },
+  osmanthus: { name: '桂花', kind: 'dome', H: 6.2, trunkH: 1.3, trunkR: 0.17, crownR: 2.45, stems: 4, card: 1.02, cards: 200, cardsLite: 68, lean: 0.03, bark: [0.27, 0.235, 0.20] },
+  cedar: { name: '雪松', kind: 'conifer', H: 11.2, trunkH: 1.6, trunkR: 0.27, crownR: 2.9, tiers: 13, perTier: 3, card: 1.32, cards: 200, cardsLite: 58, lean: 0.02, bark: [0.25, 0.20, 0.165] },
 };
 export const SHRUB_SPECIES = { R: 0.72, H: 1.0 };
 
@@ -147,7 +147,7 @@ function buildBroadleaf(sp, seed, lite) {
   const la = rng() * Math.PI * 2, lean = sp.lean * (0.4 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * lean, 1, Math.cos(la) * lean], trunkH, lite ? 3 : 5, (rng() - 0.5) * 0.22);
   const tr = trunk.pts.map((_, i) => i === 0 ? trunkR * 1.28 : trunkR * (1 - 0.36 * i / (trunk.pts.length - 1)));
-  wood.tube(trunk.pts, tr, lite ? 5 : 6, sp.bark, 1, lite ? 0 : 1.35);
+  wood.tube(trunk.pts, tr, lite ? 5 : 6, sp.bark, 1, 1.35);
   const top = trunk.pts.at(-1);
   const crownH = H - trunkH, crownR = sp.crownR * (0.9 + rng() * 0.2);
   const center = [top[0], top[1] + crownH * 0.48, top[2]];
@@ -206,7 +206,7 @@ function buildBroadleaf(sp, seed, lite) {
     const jit = (rng() - 0.5) * clump;
     leaves.card([p[0] + jit, p[1] + (rng() - 0.5) * clump * 0.7, p[2] + (rng() - 0.5) * clump],
       [out[0] + (rng() - 0.5) * 1.3, out[1] * 0.5 + 0.4 + rng() * 0.8, out[2] + (rng() - 0.5) * 1.3],
-      sp.card * (lite ? 1.12 : 1) * (0.7 + rng() * 0.6), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, shade));
+      sp.card * (lite ? 1.3 : 1) * (0.7 + rng() * 0.6), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, shade));
     placed++;
   };
   for (const a of anchors) {
@@ -233,7 +233,7 @@ function buildGinkgo(sp, seed, lite) {
   const H = sp.H * (0.93 + rng() * 0.14), R0 = sp.trunkR * (0.92 + rng() * 0.16);
   const leanA = rng() * Math.PI * 2, lean = sp.lean * (0.5 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(leanA) * lean, 1, Math.cos(leanA) * lean], H * 0.96, lite ? 4 : 7, 0, [0, 0, 0]);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.25 : 1 - 0.93 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, lite ? 0 : 1.35);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.25 : 1 - 0.93 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, 1.35);
   const nB = lite ? 9 : sp.branches, az0 = rng() * Math.PI * 2;
   const cardsAt = [];
   for (let i = 0; i < nB; i++) {
@@ -257,7 +257,7 @@ function buildGinkgo(sp, seed, lite) {
   }
   for (const c of cardsAt) {
     leaves.card(c.p, [c.out[0] * 0.8 + (rng() - 0.5) * 0.8, 0.45 + rng() * 0.5, c.out[2] * 0.8 + (rng() - 0.5) * 0.8],
-      sp.card * (lite ? 1.12 : 1) * (0.75 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, c.p[1], 0, 0, c.up, 0.9 + 0.2 * c.up));
+      sp.card * (lite ? 1.3 : 1) * (0.75 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, c.p[1], 0, 0, c.up, 0.9 + 0.2 * c.up));
   }
   return { wood: wood.build(), leaves: leaves.build() };
 }
@@ -268,7 +268,7 @@ function buildOsmanthus(sp, seed, lite) {
   const H = sp.H * (0.92 + rng() * 0.16), trunkH = sp.trunkH * (0.9 + rng() * 0.2), R0 = sp.trunkR * (0.92 + rng() * 0.18);
   const la = rng() * Math.PI * 2;
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * 0.05, 1, Math.cos(la) * 0.05], trunkH, lite ? 2 : 3, 0.05);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.3 : 1 - 0.28 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, lite ? 0 : 1.35);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.3 : 1 - 0.28 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, 1.35);
   const top = trunk.pts.at(-1), crownH = H - trunkH, crownR = sp.crownR * (0.9 + rng() * 0.2);
   const center = [top[0], top[1] + crownH * 0.46, top[2]];
   const anchors = [];
@@ -292,7 +292,7 @@ function buildOsmanthus(sp, seed, lite) {
   let placed = 0;
   const emit = (p, out, up) => {
     leaves.card(p, [out[0] + (rng() - 0.5) * 1.0, out[1] * 0.5 + 0.35 + rng() * 0.6, out[2] + (rng() - 0.5) * 1.0],
-      sp.card * (lite ? 1.12 : 1) * (0.72 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, 0.84 + 0.26 * up));
+      sp.card * (lite ? 1.3 : 1) * (0.72 + rng() * 0.5), 1, Math.floor(rng() * 4), Math.floor(rng() * 4), rng() < 0.5, tintFor(sp, rng, p[1], 0, 0, up, 0.84 + 0.26 * up));
     placed++;
   };
   for (const a of anchors) {
@@ -315,7 +315,7 @@ function buildCedar(sp, seed, lite) {
   const H = sp.H * (0.92 + rng() * 0.16), R0 = sp.trunkR * (0.94 + rng() * 0.14);
   const la = rng() * Math.PI * 2, lean = sp.lean * (0.4 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * lean, 1, Math.cos(la) * lean], H * 0.99, lite ? 5 : 9, 0, [0, 0, 0]);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.28 : Math.max(0.05, 1 - 0.96 * i / (trunk.pts.length - 1)))), lite ? 5 : 7, sp.bark, 1, lite ? 0 : 1.35);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.28 : Math.max(0.05, 1 - 0.96 * i / (trunk.pts.length - 1)))), lite ? 5 : 7, sp.bark, 1, 1.35);
   const tiers = lite ? 8 : sp.tiers, perTier = lite ? 3 : sp.perTier;
   const cards = [];
   for (let i = 0; i < tiers; i++) {
@@ -334,7 +334,7 @@ function buildCedar(sp, seed, lite) {
       for (let c = 0; c < n; c++) {
         const tt = 0.22 + 0.78 * (c / (n - 1 || 1));
         const p = mix3(br.pts[0], br.pts.at(-1), Math.min(1, tt));
-        const size = sp.card * (lite ? 1.1 : 1) * (0.62 + 0.5 * (L / sp.crownR)) * (0.8 + rng() * 0.4);
+        const size = sp.card * (lite ? 1.3 : 1) * (0.62 + 0.5 * (L / sp.crownR)) * (0.8 + rng() * 0.4);
         cards.push({ p: [p[0], p[1] + 0.12 * size, p[2]], az, t, size });
       }
     }

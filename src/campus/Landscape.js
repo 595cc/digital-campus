@@ -16,6 +16,8 @@ import { MING_LAKE } from './LakeSite.js';
 import { RoadNetwork } from './RoadNetwork.js';
 import { Greenery } from './Greenery.js';
 import { SportsCourts } from './SportsCourts.js';
+import { getWallPath } from './WallPath.js';
+import { gatePortals } from './CampusGates.js';
 
 // 道路、水体、田径场、树木
 function shapeFromXZ(points) {
@@ -115,6 +117,10 @@ export class Landscape {
     }
     const walks=crossings(data.roads,this.forecourts);
     portals.push(...walks.flatMap(w=>w.openings));
+    // 校门门洞：断开路缘石与步道
+    portals.push(...gatePortals(getWallPath(buildingData.meta.boundary_m),data.roads));
+    // 北门门内广场南缘：铺装直接接到 2 号路车行道，路缘石与步道沿广场正面断开
+    portals.push([[-9,-447.8],[42,-447.55]],[[42,-447.55],[87.5,-447.3]]);
     this.roadNetwork.addEdges(portals);
     addPedestrianDetails(this,walks);
     this.addLawns(campus);

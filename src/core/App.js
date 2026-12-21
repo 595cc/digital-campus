@@ -18,6 +18,10 @@ import { mergeStatic } from '../campus/mergeStatic.js';
 import { makePlaces } from '../campus/Places.js';
 import { installDormLod } from '../campus/DormLod.js';
 import { addSurroundings } from '../campus/Surroundings.js';
+import { getWallPath } from '../campus/WallPath.js';
+import { PerimeterWall } from '../campus/PerimeterWall.js';
+import { CampusGates } from '../campus/CampusGates.js';
+import landscapeData from '../campus/campusLandscape.js';
 import { decorateScene } from '../campus/Finishes.js';
 import { tuneXinnianModel, addXinnianPlaza } from '../campus/XinnianPlaza.js';
 
@@ -43,6 +47,10 @@ export class App {
     this.gate=new Gate(this.scene,{x:42,z:-482});
     const ground=buildTerrain();
     this.scene.add(ground);
+    // 围墙与西南门/南门/东门（墙线已避开道路与步道）
+    this.wallPath=getWallPath(buildings.meta.boundary_m);
+    this.wall=new PerimeterWall(this.scene,this.wallPath);
+    this.gates=new CampusGates(this.scene,this.wallPath,{roads:landscapeData.roads});
     addSurroundings(this.scene,ground,this.landscape);
     const params=new URLSearchParams(location.search);
     if(!params.has('nomerge'))installDormLod(this.campus);
