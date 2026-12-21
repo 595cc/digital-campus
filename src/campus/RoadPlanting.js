@@ -9,12 +9,16 @@ const TREE_GAP = 0.9;       // 行道树树干线：步道外沿再向外 0.9m
 
 // 树种表：name 树种名；form 树形（broadleaf 圆冠阔叶 / conifer 雪松锥形）；size 树高基准（与现有树同尺度，7≈成熟行道树）；spacing 株距。
 export const SPECIES = Object.freeze({
-  camphor:   { name: '香樟',     form: 'broadleaf', size: 8.6, spacing: 8.5, note: '常绿大乔木，校园主环道骨干树种' },
-  plane:     { name: '法国梧桐', form: 'broadleaf', size: 9.4, spacing: 9.0, note: '落叶大乔木，文化与礼仪轴线大道' },
-  ginkgo:    { name: '银杏',     form: 'broadleaf', size: 7.6, spacing: 8.0, note: '落叶乔木，秋色叶大道' },
-  osmanthus: { name: '桂花',     form: 'broadleaf', size: 6.4, spacing: 6.5, note: '常绿小乔木，支路与生活区林荫道' },
-  cedar:     { name: '雪松',     form: 'conifer',  size: 8.6, spacing: 9.0, note: '常绿针叶，主楼前对植/列植' },
+  camphor:   { name: '香樟',     form: 'broadleaf', size: 8.6, spacing: 14.2, note: '常绿大乔木，校园主环道骨干树种' },
+  plane:     { name: '法国梧桐', form: 'broadleaf', size: 9.4, spacing: 14.8, note: '落叶大乔木，文化与礼仪轴线大道' },
+  ginkgo:    { name: '银杏',     form: 'broadleaf', size: 7.6, spacing: 12.6, note: '落叶乔木，秋色叶大道' },
+  osmanthus: { name: '桂花',     form: 'broadleaf', size: 6.4, spacing: 11.5, note: '常绿小乔木，支路与生活区林荫道' },
+  cedar:     { name: '雪松',     form: 'conifer',  size: 8.6, spacing: 12.0, note: '常绿针叶，主楼前对植/列植' },
 });
+
+// 保留双侧行道树的主干道：0 法桐大道、1 香樟主环、2 香樟外环、8 法桐路、12 宿舍银杏路；
+// 其余道路只种单侧（自动选可种株数多的一侧），避免全校道路两侧排满树把天空封死。
+export const TWO_SIDED_ROADS = new Set([0, 1, 2, 8, 12]);
 
 // 逐路段树种（道路编号按 landscape-v2.json roads；19 号环湖步道沿用既有环湖树，不列）。
 export const ROAD_SPECIES = Object.freeze({
@@ -59,7 +63,7 @@ export function planRoadside({ roads, constraints, lawnLayout, existing = [], po
   const openings = portals.filter(s => s?.length === 2 && dist(s[0], s[1]) > 0.01);
   const farFromOpening = (p, r) => openings.every(([a, b]) => pointToSegment(p, a, b) > r);
   const streetTrees = [], placed = [];
-  const clearOfTrees = (p, r) => existing.every(t => Math.hypot(t[0] - p[0], t[1] - p[1]) > r) && placed.every(t => Math.hypot(t.x - p[0], t.z - p[1]) > r);
+  const clearOfTrees = (p, rExisting, rPlaced) => existing.every(t => Math.hypot(t[0] - p[0], t[1] - p[1]) > rExisting) && placed.every(t => Math.hypot(t.x - p[0], t.z - p[1]) > rPlaced);
   const roadCorridor = (p, self, extra) => {
     for (let j = 0; j < roads.length; j++) {
       if (j === self) continue;
@@ -76,20 +80,41 @@ export function planRoadside({ roads, constraints, lawnLayout, existing = [], po
     if (!key || road.width < 6) continue;
     const sp = SPECIES[key], pts = road.points, st = stations(pts), total = st.at(-1);
     const lateral = road.width / 2 + CURB + SIDEWALK.width + TREE_GAP;
+    const twoSided = TWO_SIDED_ROADS.has(roadIndex);
+    const minGap = sp.spacing * 0.72;           // 相邻行道树最小间距（同侧/跨侧/与已定树）
     const count = { L: 0, R: 0 };
+    const sideCandidates = {};
     for (const side of [1, -1]) {
-      // 两侧错半株距；起止各让 3m 避开路口端头。
-      for (let s = 3 + (side < 0 ? sp.spacing * 0.5 : 0); s <= total - 3; s += sp.spacing) {
+      const candidates = [];
+      // 双侧道路两侧错半株距；起止各让 3m 避开路口端头。
+      const start = 3 + (twoSided && side < 0 ? sp.spacing * 0.5 : 0);
+      for (let s = start; s <= total - 3; s += sp.spacing) {
         const { p, dir } = pointAt(pts, st, s);
         const nx = -dir[1] * side, nz = dir[0] * side;
         const pos = [p[0] + nx * lateral, p[1] + nz * lateral];
         if (treeClearance(pos, sp.size, constraints) < 0) continue;      // 建筑/广场/球场/水体/边界/其他道路车行道
-        if (!clearOfTrees(pos, 4.2)) continue;                            // 避开既有树与已定新树
-        if (!farFromOpening(pos, 4.2)) continue;                          // 避开楼前广场口与斑马线口
+        if (!clearOfTrees(pos, 5.2, minGap)) continue;                    // 避开既有树与已定新树（保持通透间距）
+        if (!farFromOpening(pos, 5.0)) continue;                          // 避开楼前广场口与斑马线口
         if (roadCorridor(pos, roadIndex, 1.0)) continue;                  // 不落到别的道路或步道上
-        placed.push({ x: pos[0], z: pos[1] });
-        streetTrees.push({ road: roadIndex, side: side > 0 ? 'L' : 'R', x: +pos[0].toFixed(2), z: +pos[1].toFixed(2), size: +sp.size.toFixed(1), species: key });
-        count[side > 0 ? 'L' : 'R']++;
+        candidates.push({ x: pos[0], z: pos[1], side: side > 0 ? 'L' : 'R' });
+      }
+      if (twoSided) {
+        for (const c of candidates) {
+          placed.push({ x: c.x, z: c.z });
+          streetTrees.push({ road: roadIndex, side: c.side, x: +c.x.toFixed(2), z: +c.z.toFixed(2), size: +sp.size.toFixed(1), species: key });
+          count[c.side]++;
+        }
+      } else {
+        sideCandidates[side] = candidates;
+      }
+    }
+    if (!twoSided) {
+      // 单侧道路：自动保留可种株数多的一侧（并列取 L）。
+      const pick = (sideCandidates[-1]?.length || 0) > (sideCandidates[1]?.length || 0) ? -1 : 1;
+      for (const c of sideCandidates[pick] || []) {
+        placed.push({ x: c.x, z: c.z });
+        streetTrees.push({ road: roadIndex, side: c.side, x: +c.x.toFixed(2), z: +c.z.toFixed(2), size: +sp.size.toFixed(1), species: key });
+        count[c.side]++;
       }
     }
     perRoad[roadIndex] = { species: key, ...count };

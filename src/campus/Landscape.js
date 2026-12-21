@@ -118,8 +118,10 @@ export class Landscape {
     this.roadNetwork.addEdges(portals);
     addPedestrianDetails(this,walks);
     this.addLawns(campus);
+    // 散点树抽稀：原数据成行成列密植（1187 株），按稳定哈希保留约 60% 并校验最小间距，避免遮天蔽日。
+    this.scatterTrees = thinScatterTrees(data.trees, 0.6, 5.5);
     // 路侧绿化方案（行道树逐路树种 + 绿篱/灌木位置）：先定位置，再交给 Greenery 落树和灌木。
-    this.roadside = planRoadside({ roads: data.roads, constraints: this.greenery.constraints, lawnLayout: this.greenery.layout, existing: data.trees, portals });
+    this.roadside = planRoadside({ roads: data.roads, constraints: this.greenery.constraints, lawnLayout: this.greenery.layout, existing: this.scatterTrees, portals });
     this.addTrees();
   }
 
@@ -495,10 +497,22 @@ export class Landscape {
   }
 
   addTrees() {
-    this.greenery.addTrees(data.trees, this.roadside);
+    this.greenery.addTrees(this.scatterTrees, this.roadside);
     this.greenery.addShrubs(this.roadside?.shrubs);
     this.greenery.addTreePits(this.roadside?.streetTrees);
   }
+}
+
+// 散点树抽稀：稳定哈希决定保留（同输入结果一致），并保证保留树之间不小于 minDist。
+function thinScatterTrees(trees, keep = 0.6, minDist = 5.5) {
+  const kept = [];
+  trees.forEach((t, i) => {
+    const h = (Math.imul(i + 17, 2654435761) >>> 0) / 4294967296;
+    if (h >= keep) return;
+    if (kept.some(k => Math.hypot(k[0] - t[0], k[1] - t[1]) < minDist)) return;
+    kept.push(t);
+  });
+  return kept;
 }
 
 // 体育场形轮廓：长轴沿 z，两端半圆、两侧直道
