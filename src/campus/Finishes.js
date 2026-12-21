@@ -77,15 +77,17 @@ export function decorateScene(root, night) {
       m.customProgramCacheKey = () => 'campus-' + type;
       m.onBeforeCompile = shader => {
         shader.uniforms.uNight = night;
-        shader.vertexShader = 'varying vec3 siteP;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+        shader.vertexShader = 'attribute vec2 aWalk;\nvarying vec2 vWalk;\nvarying vec3 siteP;\n' + shader.vertexShader.replace('#include <project_vertex>', `
           vec4 siteLocal = vec4(transformed, 1.);
           #ifdef USE_INSTANCING
             siteLocal = instanceMatrix * siteLocal;
           #endif
           siteP = (modelMatrix * siteLocal).xyz;
+          vWalk = aWalk;
           #include <project_vertex>
         `);
         shader.fragmentShader = `varying vec3 siteP;
+          varying vec2 vWalk;
           uniform float uNight;
           float siteHash(vec2 p) { vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
           float grain(vec2 p) { vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -127,6 +129,33 @@ const effects = {
     float line = max(seam(siteP.x*.66,.012),seam(siteP.z*.66,.012));
     diffuseColor.rgb *= .94 + .075*grain(siteP.xz*.43) - line*.22;
   `,
+  // 人行步道：按实景照片的席纹（篮席拼）灰色步道砖 —— 200×100 水泥砖两两成组横竖交错，
+  // 深炭灰 / 中灰 / 浅灰 / 暖米灰混铺，砖面颗粒与污渍、深色砖缝，靠草坪外沿与砖缝处带青苔。
+  sidewalk: `
+    vec2 w = vWalk;
+    vec2 cell = w / .2;
+    vec2 mi = floor(cell), fc = fract(cell);
+    float odd = mod(mi.x + mi.y, 2.);
+    float sv = mix(fc.x, fc.y, odd);
+    float brick = floor(sv * 2.);
+    float jw = .034;
+    float joint = max(max(seam(cell.x, jw), seam(cell.y, jw)), seam(sv + .5, jw * 2.));
+    float fade = 1. - smoothstep(.05, .24, length(fwidth(cell)));
+    float bid = siteHash(vec2(mi.x * 1.7 + brick * 13.1 + odd * 5.3, mi.y * 1.9 + brick * 7.7 + odd * 3.1));
+    vec3 cDark = vec3(.185,.195,.20), cMid = vec3(.355,.365,.36), cLight = vec3(.53,.525,.50), cWarm = vec3(.47,.445,.40);
+    vec3 bc = bid < .24 ? mix(cDark, cMid, bid / .24 * 1.5) : bid < .7 ? mix(cMid, cLight, (bid - .24) / .46) : mix(cLight, cWarm, (bid - .7) / .3);
+    float mott = .84 + .22*grain(w*41. + bid*17.) + .13*grain(w*6.3 + bid*5.);
+    bc *= mott;
+    float stain = grain(siteP.xz * .21 + 3.7);
+    bc *= .68 + .42*stain;
+    bc *= 1. - .22*smoothstep(.5,.8,grain(siteP.xz*.11+9.));
+    bc = mix(bc, vec3(.105,.105,.10), joint*.88);
+    float moss = smoothstep(.48,.75,grain(siteP.xz*1.9+5.)) * smoothstep(1.0,1.42,w.x) * (.4+.6*joint);
+    bc = mix(bc, vec3(.27,.34,.17), moss*.55);
+    vec3 avg = vec3(.35,.36,.355) * (.68 + .42*stain);
+    bc *= 1. - uNight*.15;
+    diffuseColor.rgb = mix(avg, bc, fade);
+  `,
   field: `
     float pitch = dot(siteP.xz,vec2(.42262,.90631));
     diffuseColor.rgb *= .9+.13*smoothstep(-.08,.08,sin((pitch+28.76)*.61))+.07*grain(siteP.xz*.76);
@@ -139,3 +168,4 @@ const effects = {
     totalEmissiveRadiance += (vec3(.14,.24,.31)*(.1+ripples+gleam)+vec3(.13)*smoothstep(.167,.218,ripples))*(1.-uNight);
   `,
 };
+

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TREE_SPECIES, SHRUB_SPECIES, getTreeLibrary } from './TreeLibrary.js';
 import { COLORS } from '../core/Config.js';
 import { heightAt, isCampusSlope, reliefBounds } from './Terrain.js';
@@ -107,5 +108,49 @@ export class Greenery {
       mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();
       this.group.add(mesh);
     });
+  }
+
+  // 行道树树池（按实景照片）：1.5m 见方浅灰混凝土池框（框宽 0.13m、高出草坪约 8cm）+ 池内土面 + 树根旁草丛。
+  // 池框与土面各自实例化一份，草丛用 tuft 叶簇图集的交叉面片。
+  addTreePits(streetTrees) {
+    if(!streetTrees?.length)return;
+    const lib=getTreeLibrary();
+    const outer=1.5,border=0.13,h=0.14,mid=outer/2-border/2,inner=outer-border*2;
+    const boxes=[
+      new THREE.BoxGeometry(outer,h,border).translate(0,h/2-0.06,mid),
+      new THREE.BoxGeometry(outer,h,border).translate(0,h/2-0.06,-mid),
+      new THREE.BoxGeometry(border,h,inner).translate(mid,h/2-0.06,0),
+      new THREE.BoxGeometry(border,h,inner).translate(-mid,h/2-0.06,0),
+    ];
+    const frameGeo=mergeGeometries(boxes);boxes.forEach(b=>b.dispose());
+    const n=streetTrees.length;
+    const frame=new THREE.InstancedMesh(frameGeo,new THREE.MeshStandardMaterial({color:0xb6b3a8,roughness:0.93}),n);
+    frame.name='tree-pit-frame';frame.castShadow=true;frame.receiveShadow=true;
+    const soilGeo=new THREE.PlaneGeometry(inner,inner).rotateX(-Math.PI/2);
+    const soil=new THREE.InstancedMesh(soilGeo,new THREE.MeshStandardMaterial({color:0x8a7054,roughness:1}),n);
+    soil.name='tree-pit-soil';soil.receiveShadow=true;
+    const tuft=new THREE.InstancedMesh(lib.tuft,lib.matLeaf.tuft,n*2);
+    tuft.name='tree-pit-tuft';tuft.castShadow=true;tuft.receiveShadow=true;
+    const matrix=new THREE.Matrix4(),position=new THREE.Vector3(),scale=new THREE.Vector3(),quaternion=new THREE.Quaternion(),axis=new THREE.Vector3(0,1,0),color=new THREE.Color();
+    const hash=(x,z)=>{const v=Math.sin(x*127.1+z*311.7)*43758.5453;return v-Math.floor(v);};
+    streetTrees.forEach((t,i)=>{
+      const y=heightAt(t.x,t.z)+0.19,rot=hash(t.x,t.z)*Math.PI*2;
+      quaternion.setFromAxisAngle(axis,rot);
+      position.set(t.x,y,t.z);scale.set(1,1,1);matrix.compose(position,quaternion,scale);
+      frame.setMatrixAt(i,matrix);
+      position.set(t.x,y+0.022,t.z);matrix.compose(position,quaternion,scale);
+      soil.setMatrixAt(i,matrix);
+      // 草丛：围树干 2 簇，偏一侧（照片里草偏向树池一角）
+      for(let k=0;k<2;k++){
+        const a=rot*3+k*2.4+hash(t.z,t.x)*2, r=0.14+0.16*hash(t.x+k,t.z-k), s=0.6+0.42*hash(t.z+k*3,t.x+k);
+        position.set(t.x+Math.cos(a)*r,y+0.02,t.z+Math.sin(a)*r);
+        quaternion.setFromAxisAngle(axis,a*1.7+k);
+        scale.set(s*1.15,s*(0.85+0.35*hash(t.x-k,t.z)),s*1.15);matrix.compose(position,quaternion,scale);
+        tuft.setMatrixAt(i*2+k,matrix);
+        const v=0.88+0.2*hash(t.x+k*7,t.z+k);color.setRGB(v,0.97*v,0.86*v);tuft.setColorAt(i*2+k,color);
+      }
+    });
+    for(const m of [frame,soil,tuft]){m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();this.group.add(m);}
+    if(tuft.instanceColor)tuft.instanceColor.needsUpdate=true;
   }
 }

@@ -25,8 +25,20 @@ const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 
 class WoodBuilder {
   constructor() { this.p = []; this.n = []; this.c = []; }
-  // 沿折线放样锥形管：points 为中心线点列，radii 逐点半径
-  tube(points, radii, radial, color, shade = 1) {
+  // 沿折线放样锥形管：points 为中心线点列，radii 逐点半径；
+  // paint>0 时（树干刷白）在 y=paint 高度处插入两圈顶点，白色石灰水与树皮形成清晰分界。
+  tube(points, radii, radial, color, shade = 1, paint = 0) {
+    if (paint > 0) {
+      const P = [], R = [];
+      for (let i = 0; i < points.length; i++) {
+        P.push(points[i]); R.push(radii[i]);
+        if (i < points.length - 1 && points[i][1] < paint && points[i + 1][1] >= paint) {
+          const t = (paint - points[i][1]) / (points[i + 1][1] - points[i][1]);
+          P.push(mix3(points[i], points[i + 1], t)); R.push(radii[i] + (radii[i + 1] - radii[i]) * t);
+        }
+      }
+      points = P; radii = R;
+    }
     const count = points.length;
     const tangents = points.map((_, i) => norm(sub(points[Math.min(count - 1, i + 1)], points[Math.max(0, i - 1)])));
     let normal = null;
@@ -41,17 +53,18 @@ class WoodBuilder {
       }
       const bin = cross(t, normal);
       const ring = [];
+      const rc = paint > 0 && points[i][1] <= paint + 1e-4 ? [0.85, 0.85, 0.815] : color;
       for (let k = 0; k < radial; k++) {
         const a = k / radial * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
         const nx = normal[0] * ca + bin[0] * sa, ny = normal[1] * ca + bin[1] * sa, nz = normal[2] * ca + bin[2] * sa;
         const r = radii[i];
-        ring.push({ p: [points[i][0] + nx * r, points[i][1] + ny * r, points[i][2] + nz * r], n: [nx, ny, nz] });
+        ring.push({ p: [points[i][0] + nx * r, points[i][1] + ny * r, points[i][2] + nz * r], n: [nx, ny, nz], c: rc });
       }
       rings.push(ring);
     }
     const push = (v, s) => {
       const n = 0.92 + 0.1 * Math.sin(v.p[0] * 3.7 + v.p[1] * 2.9 + v.p[2] * 4.1);
-      this.p.push(v.p[0], v.p[1], v.p[2]); this.n.push(v.n[0], v.n[1], v.n[2]); this.c.push(color[0] * s * n, color[1] * s * n, color[2] * s * n);
+      this.p.push(v.p[0], v.p[1], v.p[2]); this.n.push(v.n[0], v.n[1], v.n[2]); this.c.push(v.c[0] * s * n, v.c[1] * s * n, v.c[2] * s * n);
     };
     for (let i = 0; i < count - 1; i++) {
       const A = rings[i], B = rings[i + 1];
@@ -134,7 +147,7 @@ function buildBroadleaf(sp, seed, lite) {
   const la = rng() * Math.PI * 2, lean = sp.lean * (0.4 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * lean, 1, Math.cos(la) * lean], trunkH, lite ? 3 : 5, (rng() - 0.5) * 0.22);
   const tr = trunk.pts.map((_, i) => i === 0 ? trunkR * 1.28 : trunkR * (1 - 0.36 * i / (trunk.pts.length - 1)));
-  wood.tube(trunk.pts, tr, lite ? 5 : 6, sp.bark, 1);
+  wood.tube(trunk.pts, tr, lite ? 5 : 6, sp.bark, 1, lite ? 0 : 1.35);
   const top = trunk.pts.at(-1);
   const crownH = H - trunkH, crownR = sp.crownR * (0.9 + rng() * 0.2);
   const center = [top[0], top[1] + crownH * 0.48, top[2]];
@@ -220,7 +233,7 @@ function buildGinkgo(sp, seed, lite) {
   const H = sp.H * (0.93 + rng() * 0.14), R0 = sp.trunkR * (0.92 + rng() * 0.16);
   const leanA = rng() * Math.PI * 2, lean = sp.lean * (0.5 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(leanA) * lean, 1, Math.cos(leanA) * lean], H * 0.96, lite ? 4 : 7, 0, [0, 0, 0]);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.25 : 1 - 0.93 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.25 : 1 - 0.93 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, lite ? 0 : 1.35);
   const nB = lite ? 9 : sp.branches, az0 = rng() * Math.PI * 2;
   const cardsAt = [];
   for (let i = 0; i < nB; i++) {
@@ -255,7 +268,7 @@ function buildOsmanthus(sp, seed, lite) {
   const H = sp.H * (0.92 + rng() * 0.16), trunkH = sp.trunkH * (0.9 + rng() * 0.2), R0 = sp.trunkR * (0.92 + rng() * 0.18);
   const la = rng() * Math.PI * 2;
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * 0.05, 1, Math.cos(la) * 0.05], trunkH, lite ? 2 : 3, 0.05);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.3 : 1 - 0.28 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.3 : 1 - 0.28 * i / (trunk.pts.length - 1))), lite ? 4 : 6, sp.bark, 1, lite ? 0 : 1.35);
   const top = trunk.pts.at(-1), crownH = H - trunkH, crownR = sp.crownR * (0.9 + rng() * 0.2);
   const center = [top[0], top[1] + crownH * 0.46, top[2]];
   const anchors = [];
@@ -302,7 +315,7 @@ function buildCedar(sp, seed, lite) {
   const H = sp.H * (0.92 + rng() * 0.16), R0 = sp.trunkR * (0.94 + rng() * 0.14);
   const la = rng() * Math.PI * 2, lean = sp.lean * (0.4 + rng());
   const trunk = branchPath([0, 0, 0], [Math.sin(la) * lean, 1, Math.cos(la) * lean], H * 0.99, lite ? 5 : 9, 0, [0, 0, 0]);
-  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.28 : Math.max(0.05, 1 - 0.96 * i / (trunk.pts.length - 1)))), lite ? 5 : 7, sp.bark, 1);
+  wood.tube(trunk.pts, trunk.pts.map((_, i) => R0 * (i === 0 ? 1.28 : Math.max(0.05, 1 - 0.96 * i / (trunk.pts.length - 1)))), lite ? 5 : 7, sp.bark, 1, lite ? 0 : 1.35);
   const tiers = lite ? 8 : sp.tiers, perTier = lite ? 3 : sp.perTier;
   const cards = [];
   for (let i = 0; i < tiers; i++) {
@@ -399,9 +412,32 @@ export function getTreeLibrary() {
           : buildCedar(sp, 211, true);
   }
   const shrub = { hero: [buildShrub(301, false), buildShrub(419, false)], lite: buildShrub(521, true) };
-  library = { atlases, matWood, matLeaf, hero, lite, shrub };
+  library = { atlases, matWood, matLeaf, hero, lite, shrub, tuft: buildTuft() };
   return library;
 }
+
+// ── 树池草丛：3 片交叉竖直面片（tuft 图集第 0 格，根部在图格底部）────────────────
+function buildTuft() {
+  const pos = [], nor = [], uv = [], col = [], W = 1.0, H = 0.92;
+  const uvRect = [[0.008, 0.508], [0.492, 0.508], [0.492, 0.992], [0.008, 0.992]];
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI / 3, dx = Math.cos(a) * W / 2, dz = Math.sin(a) * W / 2;
+    const corners = [[-dx, 0, -dz], [dx, 0, dz], [dx, H, dz], [-dx, H, -dz]];
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      const c = corners[k];
+      pos.push(c[0], c[1], c[2]); nor.push(0, 0.82, 0.57); uv.push(uvRect[k][0], uvRect[k][1]); col.push(1, 1, 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+
+
 
 
 

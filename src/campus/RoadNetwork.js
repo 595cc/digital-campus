@@ -185,20 +185,25 @@ export class RoadNetwork {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ color: 0xe9e7dc, roughness: 0.82, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    // 实景照片里路中线是黄色虚线（旧漆偏暖黄、有磨损）
+    const material = new THREE.MeshStandardMaterial({ color: 0xd2ad4a, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'road-markings'; mesh.receiveShadow = true; this.group.add(mesh);
   }
 
   // 两侧人行步道：从路缘石外沿（半宽 + 0.18m）向外 1.5m，面层高出车行道 0.20m。
   // 沿整理后的道路中线逐段生成；遇到其他道路车行道或路缘开口（广场、斑马线口）自动断开并封端。
+  // 面层几何带 aWalk 属性（x = 自路缘起的横向距离 m，y = 沿路里程 m），供 Finishes 的席纹步道砖着色器对齐路向；
+  // 靠草坪的外沿 0.10m 为浅灰花岗岩平石收边带。
   addSidewalks(portals = []) {
-    const tops = [], edges = [];
+    const W = SIDEWALK.width, EDGE = 0.10, RATIO = (W - EDGE) / W;
+    const tops = [], walks = [], edges = [], bands = [];
     const quad = (array, a, b, c, d) => array.push(...a, ...b, ...c, ...a, ...c, ...d);
     const yTop = (x, z) => heightAt(x, z) + MING_LAKE.roadLift + SIDEWALK.rise;
     const yBottom = (x, z) => heightAt(x, z) + MING_LAKE.roadLift - 0.08;
     const top3 = p => [p[0], yTop(p[0], p[1]), p[1]];
     const bottom3 = p => [p[0], yBottom(p[0], p[1]), p[1]];
+    const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const openings = portals.filter(p => p?.length === 2 && distance2(p[0], p[1]) > 0.01);
     const bounds = this.roads.map(road => road.points.reduce((b, p) => [
       Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1]),
@@ -220,6 +225,7 @@ export class RoadNetwork {
       // 长直段加密到 ≤1m 一站，步道才能随路口逐段断开、逐段封端。
       const pts = densify(road.points, 1.0), n = pts.length;
       if (n < 2) continue;
+      const stations = polylineStations(pts);
       const half = road.width / 2, innerOffset = half + ROAD_EDGE.width, outerOffset = innerOffset + SIDEWALK.width;
       // 与 roadFootprint 相同的转角斜接，保证步道内沿紧贴路缘石外沿。
       const normal = (a, b) => { const d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1; return [-d[1] / l, d[0] / l]; };
@@ -242,7 +248,14 @@ export class RoadNetwork {
           const ok = !(blocked(midInner, index) || blocked(midOuter, index) || blocked(midpoint(midInner, midOuter), index));
           drawn.push(ok);
           if (!ok) continue;
-          quad(tops, top3(inner[k]), top3(inner[k + 1]), top3(outer[k + 1]), top3(outer[k]));
+          const [a3, b3, c3, d3] = [top3(inner[k]), top3(inner[k + 1]), top3(outer[k + 1]), top3(outer[k])];
+          tops.push(...a3, ...b3, ...c3, ...a3, ...c3, ...d3);
+          const s0 = stations[k], s1 = stations[k + 1];
+          walks.push(0, s0, 0, s1, W, s1, 0, s0, W, s1, W, s0);
+          // 花岗岩收边带（压在步道外沿 0.10m 上，略高 4mm 防闪面）
+          const ba = lerp2(inner[k], outer[k], RATIO), bb = lerp2(inner[k + 1], outer[k + 1], RATIO);
+          const band3 = p => [p[0], yTop(p[0], p[1]) + 0.005, p[1]];
+          quad(bands, band3(ba), band3(bb), band3(outer[k + 1]), band3(outer[k]));
           quad(edges, top3(outer[k]), top3(outer[k + 1]), bottom3(outer[k + 1]), bottom3(outer[k]));
         }
         const cap = j => quad(edges, top3(inner[j]), top3(outer[j]), bottom3(outer[j]), bottom3(inner[j]));
@@ -261,10 +274,14 @@ export class RoadNetwork {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = name; mesh.receiveShadow = true; this.group.add(mesh); return mesh;
     };
-    const topMaterial = new THREE.MeshStandardMaterial({ color: 0xb9b4a5, roughness: 0.96, side: THREE.DoubleSide });
-    topMaterial.userData.surface = 'paving';
-    make('sidewalk', tops, topMaterial);
+    // 面层颜色全部交给 'sidewalk' 着色器（白底材质），几何带自定义属性 aWalk，不能被 mergeStatic 合批吃掉。
+    const topMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
+    topMaterial.userData.surface = 'sidewalk';
+    const top = make('sidewalk', tops, topMaterial);
+    top.geometry.setAttribute('aWalk', new THREE.Float32BufferAttribute(walks, 2));
+    top.userData.keepGeometry = true;
     make('sidewalk-edge', edges, new THREE.MeshStandardMaterial({ color: 0xa9a599, roughness: 0.96, side: THREE.DoubleSide }));
+    make('sidewalk-band', bands, new THREE.MeshStandardMaterial({ color: 0xa5a39a, roughness: 0.9, side: THREE.DoubleSide }));
   }
 
   // 路口斑马线位置：在主要道路（宽 ≥ 6m）的每个平交/丁字路口，各进口道退让出路口后各画一条。

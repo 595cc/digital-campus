@@ -497,6 +497,7 @@ export class Landscape {
   addTrees() {
     this.greenery.addTrees(data.trees, this.roadside);
     this.greenery.addShrubs(this.roadside?.shrubs);
+    this.greenery.addTreePits(this.roadside?.streetTrees);
   }
 }
 

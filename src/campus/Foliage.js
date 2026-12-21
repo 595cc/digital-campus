@@ -166,5 +166,16 @@ export function buildFoliageAtlases() {
     }),
     // 灌木：小圆叶密球
     shrub: atlas((ctx, rng) => cluster(ctx, rng, { hue: 108, sat: 46, lum: 31, leafLen: 23, wid: 0.6, twigs: 7, perLeaf: 12, reach: 66 })),
+    // 草丛：树池里的放射状草叶（根部在下、叶尖朝上）
+    tuft: atlas((ctx, rng) => {
+      for (let i = 0; i < 64; i++) {
+        const a = (rng() - 0.5) * 2.5, len = 74 + rng() * 52, x0 = (rng() - 0.5) * 26;
+        ctx.strokeStyle = hsl(92 + rng() * 28, 46 + rng() * 16, 30 + rng() * 18);
+        ctx.lineWidth = 3 + rng() * 3.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x0, 122);
+        ctx.quadraticCurveTo(x0 + Math.sin(a) * len * 0.45, 122 - len * 0.6, x0 + Math.sin(a) * len, 122 - len * Math.cos(a * 0.55));
+        ctx.stroke();
+      }
+    }),
   };
 }
