@@ -2,30 +2,37 @@ import * as THREE from 'three';
 import { heightAt } from '../campus/Terrain.js';
 
 // 世界空间体积降水：
-// - 近场密盒：围绕镜头注视点的一片 240×125×240m 体积，粒子锚定在世界坐标里下落，镜头旋转/缩放不改变它们的位置；
-//   盒子平移时只在边界回绕（边缘淡出遮住），所以看起来就是「那一片区域真的在下雨/下雪」。
-// - 远景雨幕/雪雾：固定盖住整个校园的 1700m 大盒，粒子更粗更淡，远处融入场景雾。
-// - 雨丝是带风倾角的拉长面片（近粗远细），雪片是带摇曳的软边点精灵。
+// - 近场密盒：围绕镜头注视点的一片 220×110×220m 正方形体积，粒子锚定在世界坐标里下落，镜头旋转/缩放不改变它们的位置；
+//   盒子平移时只在边界回绕（四边淡出遮住），所以看起来就是「那一片区域真的在下雨/下雪」。
+// - 远景雨幕/雪雾：固定盖住整个校园的 1700m 正方形大盒，粒子更粗更淡，远处融入场景雾；范围同样是正方形，只做四边淡出。
+// - 雨丝是沿长度收尖的细带（带随机倾角/亮度分档，受阵风影响），雪片是三档大小的不规则软边雪粒（独立摇曳）。
+// - 远景层随镜头拉远同步放大尺寸与运动时间尺度，保持「下」的体感一致。
+// - 附加：雨天近地雨点涟漪（贴地水平环）+ 雪天近地吹雪薄雾。
 const PRESETS = {
   rainNear: {
-    type: 'rain', count: 42000, size: [220, 110, 220], follow: true, lowDepth: 4,
-    speed: [11.5, 17.5], len: [1.3, 3.0], width: 0.022, opacity: 0.72,
-    color: 0xdbe9f5, edge: 0.1, bottom: [1.2, 5.0], camFade: [0.7, 3.2], round: 0, fogFade: 0.9,
+    type: 'rain', count: 46000, size: [220, 110, 220], follow: true, lowDepth: 4,
+    speed: [11.5, 18.5], len: [0.9, 3.4], width: 0.017, opacity: 0.84, jitter: 1.9,
+    color: 0xc9dbe9, edge: 0.1, bottom: [1.2, 5.0], camFade: [0.7, 3.0], fogFade: 0.9,
   },
   rainFar: {
-    type: 'rain', count: 28000, size: [1700, 240, 1700], follow: false, lowDepth: 10,
-    speed: [11.5, 17.5], len: [4.2, 8.0], width: 0.32, opacity: 0.55,
-    color: 0xcbdbe8, edge: 0.08, bottom: [4, 14], camFade: [30, 95], round: 1, fogFade: 0.55,
+    type: 'rain', count: 32000, size: [1700, 240, 1700], follow: false, lowDepth: 10,
+    speed: [15.0, 22.0], len: [3.6, 8.0], width: 0.26, opacity: 0.54, jitter: 2.2,
+    color: 0xbfd2e2, edge: 0.1, bottom: [4, 14], camFade: [30, 95], fogFade: 0.55,
   },
   snowNear: {
-    type: 'snow', count: 32000, size: [220, 110, 220], follow: true, lowDepth: 8,
-    speed: [2.0, 3.8], flake: [0.13, 0.34], sway: 1.2, opacity: 1.0,
-    color: 0xffffff, edge: 0.1, bottom: [1.0, 10.0], camFade: [0.9, 3.6], round: 0, fogFade: 0.88,
+    type: 'snow', count: 40000, size: [220, 110, 220], follow: true, lowDepth: 8,
+    speed: [2.0, 3.8], flake: [0.06, 0.28], sway: 1.2, opacity: 0.95, maxPoint: 30,
+    color: 0xf4f9ff, edge: 0.1, bottom: [1.0, 10.0], camFade: [0.9, 3.4], fogFade: 0.88,
   },
   snowFar: {
-    type: 'snow', count: 30000, size: [1600, 200, 1600], follow: false, lowDepth: 12,
-    speed: [2.0, 3.8], flake: [1.3, 2.6], sway: 0.75, opacity: 0.95,
-    color: 0xf2f8ff, edge: 0.08, bottom: [2, 18], camFade: [25, 80], round: 1, fogFade: 0.45,
+    type: 'snow', count: 32000, size: [1600, 200, 1600], follow: false, lowDepth: 12,
+    speed: [3.0, 5.2], flake: [1.1, 2.3], sway: 0.8, opacity: 0.95, maxPoint: 42,
+    color: 0xeef5fc, edge: 0.1, bottom: [2, 18], camFade: [25, 80], fogFade: 0.45,
+  },
+  snowDust: {
+    type: 'snow', count: 900, size: [200, 14, 200], follow: true, lowDepth: 2.5,
+    speed: [0.35, 0.85], flake: [0.22, 0.55], sway: 0.9, opacity: 0.32, maxPoint: 26, dust: true,
+    color: 0xf2f8ff, edge: 0.14, bottom: [1.5, 5.0], camFade: [2.5, 8.0], fogFade: 0.9,
   },
 };
 
@@ -48,21 +55,22 @@ const FOG_PARS = /* glsl */ `
 
 const RAIN_VERT = /* glsl */ `
   uniform float uTime;
+  uniform float uTimeScale;
   uniform vec3 uCenter;
   uniform vec3 uSize;
   uniform vec2 uWind;
   uniform vec2 uSpeed;
   uniform vec2 uLen;
   uniform float uWidth;
+  uniform float uJitter;
   uniform float uAmount;
   uniform float uEdge;
   uniform vec2 uBottom;
   uniform vec2 uCamFade;
-  uniform float uRound;
-  uniform vec3 uColor;
 
   attribute vec3 aSeed;
   attribute vec4 aRand;
+  attribute vec4 aRnd;
   attribute vec2 aCorner;
 
   varying float vAlpha;
@@ -73,39 +81,44 @@ const RAIN_VERT = /* glsl */ `
 
   void main() {
     vec3 low = uCenter - uSize * 0.5;
+    float tt = uTime * uTimeScale;
     float spd = mix(uSpeed.x, uSpeed.y, aRand.x);
-    vec3 vel = vec3(uWind.x, -spd, uWind.y);
-    vec3 q = aSeed * uSize + vel * uTime;
+    // 每滴雨的微小倾角/风向抖动，避免所有雨丝像尺子画出的平行线
+    vec2 wj = vec2(aRnd.z - 0.5, aRnd.w - 0.5) * 2.0 * uJitter;
+    vec3 vel = vec3(uWind.x + wj.x, -spd, uWind.y + wj.y);
+    vec3 q = aSeed * uSize + vel * tt;
     vec3 head = low + mod(q - low, uSize);
-    vec3 tail = low + mod(q - normalize(vel) * mix(uLen.x, uLen.y, aRand.y) - low, uSize);
+    // 长度偏态分布：多数是短雨丝，少数是长丝
+    float len = mix(uLen.x, uLen.y, pow(aRand.y, 1.7));
+    vec3 tail = low + mod(q - normalize(vel) * len - low, uSize);
 
-    // 盒子边缘 / 底部 / 镜头近处淡出，遮住粒子回绕
+    // 正方形盒子四边 / 底部 / 镜头近处淡出，遮住粒子回绕
     vec3 lp = (head - low) / uSize;
     float e = uEdge;
     float edge = smoothstep(0.0, e, lp.x) * smoothstep(1.0, 1.0 - e, lp.x)
                * smoothstep(0.0, e, lp.z) * smoothstep(1.0, 1.0 - e, lp.z)
                * smoothstep(1.0, 0.86, lp.y);
-    edge *= mix(1.0, 1.0 - smoothstep(0.68, 0.98, length((lp.xz - 0.5) * 2.0)), uRound);
     float groundFade = smoothstep(uBottom.x, uBottom.y, head.y - low.y);
     float camDist = length(head - cameraPosition);
     float camFade = smoothstep(uCamFade.x, uCamFade.y, camDist);
     float show = step(aRand.z, uAmount);
 
-    // 视空间里把雨丝拉成带厚度的面片
+    // 视空间里把雨丝拉成沿长度收尖的细带：头端宽、尾端收成针尖
     vec4 mv0 = viewMatrix * vec4(head, 1.0);
     vec4 mv1 = viewMatrix * vec4(tail, 1.0);
     vec2 dv = mv1.xy - mv0.xy;
     float dl = length(dv);
     vec2 perp = dl > 1e-4 ? vec2(-dv.y, dv.x) / dl : vec2(1.0, 0.0);
-    float w = uWidth * (0.7 + 0.65 * aRand.w);
-    vec3 posV = mix(mv0.xyz, mv1.xyz, aCorner.x) + vec3(perp * aCorner.y * w, 0.0);
+    float w = uWidth * (0.65 + 0.7 * aRand.w);
+    float taper = 0.2 + 0.8 * pow(1.0 - aCorner.x, 0.72);
+    vec3 posV = mix(mv0.xyz, mv1.xyz, aCorner.x) + vec3(perp * aCorner.y * w * taper, 0.0);
     gl_Position = projectionMatrix * vec4(posV, 1.0);
 
     vDist = max(0.0, -mv0.z);
-    vAlpha = edge * groundFade * camFade * show;
+    vAlpha = edge * groundFade * camFade * show * mix(0.45, 1.0, aRnd.y);
     vSide = aCorner.y;
     vAlong = aCorner.x;
-    vGrain = 0.78 + 0.22 * aRand.w;
+    vGrain = 0.72 + 0.28 * aRnd.x;
   }
 `;
 
@@ -121,8 +134,8 @@ const RAIN_FRAG = /* glsl */ `
   varying float vGrain;
 
   void main() {
-    float across = 1.0 - smoothstep(0.05, 1.0, abs(vSide));
-    float along = mix(1.0, 0.32, vAlong); // 雨丝下端（迎面端）更亮，尾端渐隐
+    float across = 1.0 - smoothstep(0.0, 1.0, abs(vSide));
+    float along = pow(1.0 - vAlong, 0.64); // 雨丝迎面端最亮，向尾端渐隐
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     float a = vAlpha * across * along * uOpacity * (1.0 - fog * uFogFade);
     if (a < 0.004) discard;
@@ -135,6 +148,7 @@ const RAIN_FRAG = /* glsl */ `
 
 const SNOW_VERT = /* glsl */ `
   uniform float uTime;
+  uniform float uTimeScale;
   uniform vec3 uCenter;
   uniform vec3 uSize;
   uniform vec2 uWind;
@@ -145,29 +159,32 @@ const SNOW_VERT = /* glsl */ `
   uniform float uEdge;
   uniform vec2 uBottom;
   uniform vec2 uCamFade;
-  uniform float uRound;
   uniform float uPointScale;
   uniform float uSizeBoost;
   uniform float uMaxPoint;
 
   attribute vec3 aSeed;
   attribute vec4 aRand;
+  attribute vec4 aRnd2;
 
   varying float vAlpha;
   varying float vPhase;
   varying float vDist;
   varying float vGrain;
+  varying float vShape;
 
   void main() {
     vec3 low = uCenter - uSize * 0.5;
+    float tt = uTime * uTimeScale;
     float spd = mix(uSpeed.x, uSpeed.y, aRand.x);
     float phase = aRand.y * 6.2831853;
-    vec3 q = aSeed * uSize + vec3(uWind.x, -spd, uWind.y) * uTime;
-    // 每片雪花独立的左右/前后摇曳 + 轻微浮沉
-    float swayAmp = (0.45 + 1.35 * aRand.w) * uSway;
-    q.x += sin(uTime * (0.55 + 0.8 * aRand.z) + phase) * swayAmp;
-    q.z += cos(uTime * (0.42 + 0.68 * aRand.z) + phase * 1.31) * swayAmp * 0.8;
-    q.y += sin(uTime * (0.75 + 0.5 * aRand.z) + phase) * 0.16;
+    vec3 q = aSeed * uSize + vec3(uWind.x, -spd, uWind.y) * tt;
+    // 每片雪花独立的左右/前后摇曳 + 轻微浮沉（带阵风强弱的慢调制）
+    float gust = 0.72 + 0.28 * sin(tt * 0.37 + phase * 0.7);
+    float swayAmp = (0.4 + 1.15 * aRand.w) * uSway * gust;
+    q.x += sin(tt * (0.55 + 0.8 * aRand.z) + phase) * swayAmp;
+    q.z += cos(tt * (0.42 + 0.68 * aRand.z) + phase * 1.31) * swayAmp * 0.8;
+    q.y += sin(tt * (0.75 + 0.5 * aRand.z) + phase) * 0.14;
     vec3 w = low + mod(q - low, uSize);
 
     vec3 lp = (w - low) / uSize;
@@ -175,7 +192,6 @@ const SNOW_VERT = /* glsl */ `
     float edge = smoothstep(0.0, e, lp.x) * smoothstep(1.0, 1.0 - e, lp.x)
                * smoothstep(0.0, e, lp.z) * smoothstep(1.0, 1.0 - e, lp.z)
                * smoothstep(1.0, 0.86, lp.y);
-    edge *= mix(1.0, 1.0 - smoothstep(0.68, 0.98, length((lp.xz - 0.5) * 2.0)), uRound);
     float groundFade = smoothstep(uBottom.x, uBottom.y, w.y - low.y);
     float camDist = length(w - cameraPosition);
     float camFade = smoothstep(uCamFade.x, uCamFade.y, camDist);
@@ -183,13 +199,17 @@ const SNOW_VERT = /* glsl */ `
 
     vec4 mv = viewMatrix * vec4(w, 1.0);
     gl_Position = projectionMatrix * mv;
-    float sizeM = mix(uFlake.x, uFlake.y, aRand.w);
+    // 三档大小分布：多数是小而实的雪粒，少数中等絮片，最大的一档更透更虚
+    float sr = pow(aRand.w, 1.9);
+    float sizeM = mix(uFlake.x, uFlake.y, sr);
     gl_PointSize = clamp(uPointScale * sizeM * uSizeBoost / max(0.6, -mv.z), 1.0, uMaxPoint);
 
+    float big = smoothstep(0.72, 1.0, aRand.w);
     vDist = max(0.0, -mv.z);
-    vAlpha = edge * groundFade * camFade * show;
+    vAlpha = edge * groundFade * camFade * show * mix(0.45, 1.0, aRnd2.x) * mix(1.0, 0.55, big);
     vPhase = phase;
-    vGrain = aRand.w;
+    vGrain = aRnd2.z;
+    vShape = aRnd2.y;
   }
 `;
 
@@ -202,20 +222,79 @@ const SNOW_FRAG = /* glsl */ `
   varying float vPhase;
   varying float vDist;
   varying float vGrain;
+  varying float vShape;
 
   void main() {
     vec2 p = gl_PointCoord - 0.5;
     float r0 = length(p) * 2.0;
     float ang = atan(p.y, p.x);
-    // 不完全规则的絮状边缘（不同雪花相位不同）
-    float wob = 1.0 + 0.14 * sin(ang * 5.0 + vPhase * 2.3) + 0.08 * sin(ang * 9.0 - vPhase);
+    // 不规则的六瓣/絮状轮廓，每片雪花形状种子不同
+    float wob = 1.0 + 0.14 * sin(ang * 6.0 + vPhase * 3.1)
+              + 0.08 * sin(ang * 3.0 - vPhase * 1.7 + vShape * 6.283)
+              + 0.05 * sin(ang * 11.0 + vShape * 9.0);
     float r = r0 / wob;
-    float body = smoothstep(1.0, 0.2, r);
-    float core = smoothstep(0.42, 0.0, r0);
+    float body = smoothstep(1.0, 0.6, r);              // 相对实的雪芯
+    float halo = (1.0 - smoothstep(0.25, 1.0, r)) * 0.3; // 薄软晕
+    float core = smoothstep(0.55, 0.0, r0) * 0.4;
     float fog = smoothstep(uFogNear, uFogFar, vDist);
-    float a = vAlpha * uOpacity * (body * 0.82 + core * 0.3) * (1.0 - fog * uFogFade);
+    float a = vAlpha * uOpacity * min(1.0, body * 0.78 + halo + core) * (1.0 - fog * uFogFade);
     if (a < 0.004) discard;
-    vec3 col = mix(uColor * (0.88 + 0.12 * vGrain), uFogColor, fog);
+    vec3 col = mix(uColor * (0.82 + 0.18 * vGrain), uFogColor, fog);
+    gl_FragColor = vec4(col, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const SPLASH_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform vec2 uFocus;
+  uniform float uHalf;
+
+  attribute vec3 aCenter;
+  attribute vec3 aPhase;
+  attribute vec2 aCorner;
+
+  varying vec2 vCorner;
+  varying float vLife;
+  varying float vFade;
+  varying float vDist;
+
+  void main() {
+    float rate = 1.5 + 1.7 * aPhase.y;
+    float life = fract(uTime * rate + aPhase.x * 9.0);
+    vLife = life;
+    float size = mix(0.07, 0.27, life) * (0.65 + 0.7 * aPhase.z);
+    vec3 world = aCenter + vec3(aCorner.x, 0.0, aCorner.y) * size;
+    float ex = 1.0 - smoothstep(uHalf * 0.68, uHalf * 0.95, abs(aCenter.x - uFocus.x));
+    float ez = 1.0 - smoothstep(uHalf * 0.68, uHalf * 0.95, abs(aCenter.z - uFocus.y));
+    vFade = ex * ez;
+    vCorner = aCorner;
+    vec4 mv = viewMatrix * vec4(world, 1.0);
+    vDist = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const SPLASH_FRAG = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform float uFogFade;
+  ${FOG_PARS}
+  varying vec2 vCorner;
+  varying float vLife;
+  varying float vFade;
+  varying float vDist;
+
+  void main() {
+    float r = length(vCorner);
+    float ring = smoothstep(0.55, 0.84, r) * (1.0 - smoothstep(0.88, 1.0, r));
+    float core = (1.0 - smoothstep(0.0, 0.42, r)) * (1.0 - smoothstep(0.03, 0.22, vLife));
+    float fade = 1.0 - smoothstep(0.45, 1.0, vLife);
+    float fog = smoothstep(uFogNear, uFogFar, vDist);
+    float a = (ring * fade * 0.75 + core * 0.8) * vFade * uOpacity * (1.0 - fog * uFogFade);
+    if (a < 0.004) discard;
+    vec3 col = mix(uColor, uFogColor, fog);
     gl_FragColor = vec4(col, a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -250,6 +329,13 @@ export class Precipitation {
       this.layers.push(layer);
       this.group.add(layer.mesh);
     }
+    this.splash = this.buildSplash();
+    this.group.add(this.splash.mesh);
+    // 雨点落点高度：heightAt 只有地形，运动场草坪/铺装比地形抬高 0.15~0.6m，需向下打一条射线取实际表面高度（限频）
+    this._ray = new THREE.Raycaster();
+    this._rayDir = new THREE.Vector3(0, -1, 0);
+    this._rayOrigin = new THREE.Vector3();
+    this._surfT = -1;
     this.campusGroundY = heightAt(this.campus.x, this.campus.z);
     this.applyKind();
   }
@@ -262,6 +348,7 @@ export class Precipitation {
     geo.setIndex([0, 1, 2, 2, 1, 3]);
     const seeds = new Float32Array(cfg.count * 3);
     const rands = new Float32Array(cfg.count * 4);
+    const rnds = new Float32Array(cfg.count * 4);
     for (let i = 0; i < cfg.count; i++) {
       seeds[i * 3] = rnd();
       seeds[i * 3 + 1] = rnd();
@@ -269,10 +356,15 @@ export class Precipitation {
       rands[i * 4] = rnd();     // 下落速度
       rands[i * 4 + 1] = rnd(); // 雨丝长度
       rands[i * 4 + 2] = rnd(); // 显隐阈值（受雨量控制）
-      rands[i * 4 + 3] = rnd(); // 粗细/亮度扰动
+      rands[i * 4 + 3] = rnd(); // 粗细
+      rnds[i * 4] = rnd();      // 亮度
+      rnds[i * 4 + 1] = rnd();  // 不透明度分档
+      rnds[i * 4 + 2] = rnd();  // 倾角抖动 x
+      rnds[i * 4 + 3] = rnd();  // 倾角抖动 z
     }
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 3));
     geo.setAttribute('aRand', new THREE.InstancedBufferAttribute(rands, 4));
+    geo.setAttribute('aRnd', new THREE.InstancedBufferAttribute(rnds, 4));
     geo.instanceCount = cfg.count;
     const mat = new THREE.ShaderMaterial({
       name: 'precip-' + name,
@@ -280,17 +372,18 @@ export class Precipitation {
       fragmentShader: RAIN_FRAG,
       uniforms: {
         uTime: { value: 0 },
+        uTimeScale: { value: 1 },
         uCenter: { value: new THREE.Vector3() },
         uSize: { value: new THREE.Vector3(...cfg.size) },
         uWind: { value: new THREE.Vector2() },
         uSpeed: { value: new THREE.Vector2(...cfg.speed) },
         uLen: { value: new THREE.Vector2(...cfg.len) },
         uWidth: { value: cfg.width },
+        uJitter: { value: cfg.jitter ?? 2 },
         uAmount: { value: this.amount },
         uEdge: { value: cfg.edge },
         uBottom: { value: new THREE.Vector2(...cfg.bottom) },
         uCamFade: { value: new THREE.Vector2(...cfg.camFade) },
-        uRound: { value: cfg.round },
         uColor: { value: new THREE.Color(cfg.color) },
         uOpacity: { value: cfg.opacity },
         uFogFade: { value: cfg.fogFade ?? 0.9 },
@@ -308,7 +401,7 @@ export class Precipitation {
     mesh.name = 'precip-' + name;
     mesh.frustumCulled = false;
     mesh.renderOrder = 30;
-    return { mesh, mat, follow: cfg.follow, rain: true };
+    return { mesh, mat, follow: cfg.follow, rain: true, dust: false };
   }
 
   buildSnow(name, cfg, seed) {
@@ -316,6 +409,7 @@ export class Precipitation {
     const geo = new THREE.BufferGeometry();
     const seeds = new Float32Array(cfg.count * 3);
     const rands = new Float32Array(cfg.count * 4);
+    const rnd2 = new Float32Array(cfg.count * 4);
     for (let i = 0; i < cfg.count; i++) {
       seeds[i * 3] = rnd();
       seeds[i * 3 + 1] = rnd();
@@ -323,17 +417,23 @@ export class Precipitation {
       rands[i * 4] = rnd();     // 下落速度
       rands[i * 4 + 1] = rnd(); // 摇曳相位
       rands[i * 4 + 2] = rnd(); // 显隐阈值
-      rands[i * 4 + 3] = rnd(); // 大小/摇曳幅度
+      rands[i * 4 + 3] = rnd(); // 大小档（幂次分布）
+      rnd2[i * 4] = rnd();      // 不透明度分档
+      rnd2[i * 4 + 1] = rnd();  // 形状种子
+      rnd2[i * 4 + 2] = rnd();  // 亮度
+      rnd2[i * 4 + 3] = rnd();  // 备用
     }
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cfg.count * 3), 3));
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
     geo.setAttribute('aRand', new THREE.BufferAttribute(rands, 4));
+    geo.setAttribute('aRnd2', new THREE.BufferAttribute(rnd2, 4));
     const mat = new THREE.ShaderMaterial({
       name: 'precip-' + name,
       vertexShader: SNOW_VERT,
       fragmentShader: SNOW_FRAG,
       uniforms: {
         uTime: { value: 0 },
+        uTimeScale: { value: 1 },
         uCenter: { value: new THREE.Vector3() },
         uSize: { value: new THREE.Vector3(...cfg.size) },
         uWind: { value: new THREE.Vector2() },
@@ -344,10 +444,9 @@ export class Precipitation {
         uEdge: { value: cfg.edge },
         uBottom: { value: new THREE.Vector2(...cfg.bottom) },
         uCamFade: { value: new THREE.Vector2(...cfg.camFade) },
-        uRound: { value: cfg.round },
         uPointScale: { value: 1200 },
         uSizeBoost: { value: 1 },
-        uMaxPoint: { value: 64 },
+        uMaxPoint: { value: cfg.maxPoint ?? 40 },
         uColor: { value: new THREE.Color(cfg.color) },
         uOpacity: { value: cfg.opacity },
         uFogFade: { value: cfg.fogFade ?? 0.88 },
@@ -364,7 +463,58 @@ export class Precipitation {
     points.name = 'precip-' + name;
     points.frustumCulled = false;
     points.renderOrder = 30;
-    return { mesh: points, mat, follow: cfg.follow, rain: false };
+    return { mesh: points, mat, follow: cfg.follow, rain: false, dust: !!cfg.dust };
+  }
+
+  buildSplash() {
+    const count = 1400;
+    const span = 110;
+    const rnd = rng(997733);
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
+    geo.setAttribute('aCorner', new THREE.Float32BufferAttribute([-1, -1, 1, -1, -1, 1, 1, 1], 2));
+    geo.setIndex([0, 1, 2, 2, 1, 3]);
+    const centers = new Float32Array(count * 3);
+    const phases = new Float32Array(count * 3);
+    const seeds = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      seeds[i * 2] = rnd();
+      seeds[i * 2 + 1] = rnd();
+      phases[i * 3] = rnd();
+      phases[i * 3 + 1] = rnd();
+      phases[i * 3 + 2] = rnd();
+    }
+    const centerAttr = new THREE.InstancedBufferAttribute(centers, 3);
+    centerAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aCenter', centerAttr);
+    geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 3));
+    geo.instanceCount = count;
+    const mat = new THREE.ShaderMaterial({
+      name: 'precip-splash',
+      vertexShader: SPLASH_VERT,
+      fragmentShader: SPLASH_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uFocus: { value: new THREE.Vector2() },
+        uHalf: { value: span * 0.5 },
+        uColor: { value: new THREE.Color(0xd7e6f2) },
+        uOpacity: { value: 0.55 },
+        uFogFade: { value: 0.8 },
+        uFogColor: { value: new THREE.Color() },
+        uFogNear: { value: 1 },
+        uFogFar: { value: 1000 },
+      },
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'precip-splash';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 29;
+    mesh.visible = false;
+    return { mesh, mat, count, span, seeds, centerAttr, baseColor: new THREE.Color(0xd7e6f2), surfY: 0 };
   }
 
   applyKind() {
@@ -374,6 +524,7 @@ export class Precipitation {
       layer.mesh.visible = (rain && layer.rain) || (snow && !layer.rain);
       layer.mat.uniforms.uAmount.value = this.amount;
     }
+    this.splash.mesh.visible = rain;
   }
 
   setWeather(kind, amount, night = 0) {
@@ -422,36 +573,88 @@ export class Precipitation {
     const bufferHeight = this.renderer.domElement.height || innerHeight;
     const pointScale = bufferHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5));
     const dayLight = 1 - 0.42 * night;
-    // 镜头拉远后远景雨幕/雪片按距离加粗加大，保证俯瞰时仍看得清在降水
+    // 镜头拉远后远景层按距离同步放大尺寸 + 加速运动时间尺度，保证俯瞰时既不看不见也不显得慢
     const camD = camera.position.distanceTo(target);
     const farScale = 1 + Math.max(0, camD - 250) / 450;
-    const farLen = 1 + Math.max(0, camD - 250) / 800;
+    const farTime = Math.min(4.5, 1 + Math.max(0, camD - 250) / 380);
+    const farWidth = Math.min(2.8, 1 + Math.max(0, camD - 250) / 650);
+    const farLen = Math.min(2.2, 1 + Math.max(0, camD - 250) / 850);
 
     for (const layer of this.layers) {
       if (!layer.mesh.visible) continue;
       const cfg = layer.cfg;
       const u = layer.mat.uniforms;
       const [sx, sy, sz] = cfg.size;
-      if (layer.follow) {
+      if (layer.dust) {
+        // 近地吹雪：贴地薄薄一层，风漂为主
+        u.uCenter.value.set(this.focus.x, focusGround - cfg.lowDepth + sy * 0.5, this.focus.y);
+        u.uWind.value.set(wx * 2.4, wz * 2.4);
+        u.uTimeScale.value = 1.15;
+      } else if (layer.follow) {
         u.uCenter.value.set(this.focus.x, focusGround - cfg.lowDepth + sy * 0.5, this.focus.y);
         u.uWind.value.set(wx, wz);
+        u.uTimeScale.value = 1;
       } else {
         u.uCenter.value.set(this.campus.x, this.campusGroundY - cfg.lowDepth + sy * 0.5, this.campus.z);
         u.uWind.value.set(wx * 0.55, wz * 0.55);
+        u.uTimeScale.value = farTime;
       }
       u.uTime.value = t;
       u.uAmount.value = this.amount;
       if (layer.rain) {
         u.uColor.value.copy(layer.baseColor).multiplyScalar(dayLight);
         if (!layer.follow) {
-          u.uWidth.value = cfg.width * farScale;
+          u.uWidth.value = cfg.width * farWidth;
           u.uLen.value.set(cfg.len[0] * farLen, cfg.len[1] * farLen);
         }
       } else {
         u.uColor.value.copy(layer.baseColor).multiplyScalar(0.98 - 0.3 * night);
         u.uPointScale.value = pointScale;
-        u.uSizeBoost.value = layer.follow ? 1 : farScale * 0.92;
+        u.uSizeBoost.value = layer.follow ? 1 : farScale * 0.9;
       }
+      if (fog) {
+        u.uFogColor.value.copy(fog.color);
+        u.uFogNear.value = fog.near;
+        u.uFogFar.value = fog.far;
+      }
+    }
+
+    // 雨天近地雨点涟漪（镜头太远或下雪时隐藏）
+    const splash = this.splash;
+    const splashOn = this.kind === 3 && camD < 420;
+    splash.mesh.visible = splashOn;
+    if (splashOn) {
+      const half = splash.span * 0.5, S = splash.span;
+      const arr = splash.centerAttr.array, seeds = splash.seeds;
+      const fx = this.focus.x, fz = this.focus.y;
+      if (t - this._surfT > 0.25) {
+        this._surfT = t;
+        this._rayOrigin.set(fx, focusGround + 90, fz);
+        this._ray.set(this._rayOrigin, this._rayDir);
+        const hits = this._ray.intersectObjects(this.scene.children, true);
+        let sy = focusGround;
+        for (const h of hits) {
+          const o = h.object;
+          if (!o.isMesh || (o.material && o.material.transparent)) continue;
+          sy = h.point.y;
+          break;
+        }
+        splash.surfY = sy;
+      }
+      const surfY = splash.surfY;
+      for (let i = 0; i < splash.count; i++) {
+        const wx = (((seeds[i * 2] * S - fx + half) % S) + S) % S + fx - half;
+        const wz = (((seeds[i * 2 + 1] * S - fz + half) % S) + S) % S + fz - half;
+        arr[i * 3] = wx;
+        arr[i * 3 + 1] = Math.max(surfY, heightAt(wx, wz)) + 0.05;
+        arr[i * 3 + 2] = wz;
+      }
+      splash.centerAttr.needsUpdate = true;
+      const u = splash.mat.uniforms;
+      u.uTime.value = t;
+      u.uFocus.value.set(fx, fz);
+      u.uHalf.value = half;
+      u.uColor.value.copy(splash.baseColor).multiplyScalar(dayLight);
       if (fog) {
         u.uFogColor.value.copy(fog.color);
         u.uFogNear.value = fog.near;
