@@ -9,7 +9,6 @@ import { campusRing, getWallPath } from './WallPath.js';
 import { gateKeepOut } from './CampusGates.js';
 import { addOutskirts, sliceByStation } from './Outskirts.js';
 import { addWallBelt, addStreetTrees } from './Belt.js';
-import { addContextBlocks } from './ContextBlocks.js';
 
 function randomSequence(seed) {
   return () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296);
@@ -281,8 +280,7 @@ export function addSurroundings(scene, terrain, landscape) {
   const outskirts = addOutskirts(scene, wall);
   const belt = addWallBelt(scene, wall, outskirts);
   const streetTrees = addStreetTrees(scene, wall, outskirts);
-  const contextBlocks = addContextBlocks(scene, wall, outskirts);
   groundTexture(terrain, outskirts.masks);
   exteriorTrees(scene, landscape, outskirts);
-  return { ...outskirts, belt, streetTrees, contextBlocks };
+  return { ...outskirts, belt, streetTrees };
 }
