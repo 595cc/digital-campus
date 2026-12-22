@@ -17,7 +17,7 @@ export function setupTime(app){
   const panel=get('sun-panel'),toggle=get('light'),date=get('date'),minute=get('minute');
   const liveBtn=get('live-time'),strength=get('strength');
   const seasonCtrl=createSeasonController(app);
-  let kind=0,live=false,timer;
+  let kind=0,live=false,timer,lastSeason=-1;
   function group(id,titles,icons,choose){
     return titles.map((title,i)=>{
       const b=document.createElement('button');
@@ -48,13 +48,20 @@ export function setupTime(app){
     stop();minute.value=hourFor(i);update();
   });
   const seasonButtons=group('seasons',seasons,['spring','leaf','fall','snow'],i=>{
-    stop();date.value=date.value.slice(0,4)+'-'+['04','07','10','01'][i]+'-15';update();
+    stop();date.value=date.value.slice(0,4)+'-'+['04','07','10','01'][i]+'-15';
+    if(i===3)kind=4; // 点冬季按钮（即使本来就在冬季）也直接切到飘雪
+    update();
   });
   const conditions=group('weather',weather,symbols,i=>{kind=i;update();});
   function update(){
 
     if(!date.value)date.value=chinaClock().date;
     const month=Number(date.value.slice(5,7)),season=Math.floor((month+9)%12/3);
+    // 入冬自动切到飘雪（只在跨入冬季时触发，冬季里手动改天气后不被强制改回）；
+    // 离开冬季时把自动带出的雪收掉（切到夏季保留给下面的“太热啦”提示处理）
+    if(lastSeason===3&&season!==3&&season!==1&&kind===4)kind=0;
+    if(season===3&&lastSeason!==3)kind=4;
+    lastSeason=season;
     // 夏天不下雪：无论是先点飘雪再切夏季，还是夏季里点飘雪，都回落到晴朗并弹提示
     if(season===1&&kind===4){kind=0;app.ui?.notify('太热啦');}
     const t=+minute.value,sun=solar(t),amount=+strength.value/100;
