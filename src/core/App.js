@@ -5,6 +5,7 @@ import c02ModelUrl from '../assets/models/C02-xinnian.glb?url';
 import buildings from '../../_ref/buildings-v2.json';
 import { CAMERA } from './Config.js';
 import { Daylight } from './Daylight.js';
+import { Precipitation } from './Precipitation.js';
 import { Interface } from './Interface.js';
 import { Orbit } from '../controls/Orbit.js';
 import { Campus } from '../campus/Campus.js';
@@ -65,6 +66,7 @@ export class App {
     this.camera=new THREE.PerspectiveCamera(CAMERA.fov,innerWidth/innerHeight,CAMERA.near,CAMERA.far);
     this.invalidate=this.invalidate.bind(this);
     this.orbit=new Orbit(this.camera,canvas,this.campus.bounds,this.invalidate);
+    this.precip=new Precipitation(this.scene,this.renderer,this.campus.bounds.center);
     const cam=params.get('cam')?.split(',').map(Number);
     if(cam?.length===6&&cam.every(Number.isFinite))this.orbit.setCamera(...cam);
     this.labels=new Labels(this.campus,this.places,p=>this.select(p));
@@ -178,10 +180,12 @@ export class App {
       this.orbit.update();
       const target=this.orbit.controls.target;
       this.day.update(this.camera,target);
+      this.precip.update(this.camera,target,this.day.night.value);
       this.lakes.update(this.camera);
       this.labels.update(this.camera,target,this.active?.id);
       this.ui.update();
       this.renderer.render(this.scene,this.camera);
+      if(this.precip.active)this.invalidate();
       if(!this.ready){
         this.ready=true;
         document.getElementById('loader').classList.add('done');

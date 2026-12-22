@@ -17,42 +17,11 @@ const palettes=[
   [0x8b9180,0x7e8172,0xb7ae91,0x6e847d,0x98a49d]
 ];
 
-// Composite precipitation separately so an idle camera does not redraw the campus.
-function precipitation(){
-  const canvas=get('precipitation'), ctx=canvas.getContext('2d');
-  const particles=Array.from({length:950},()=>[Math.random(),Math.random(),Math.random()]);
-  let frame;
-  return (kind,amount)=>{
-    cancelAnimationFrame(frame);
-    canvas.hidden=kind<3;
-    if(canvas.hidden)return;
-    const snow=kind===4;
-    const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
-    function draw(t){
-      const w=innerWidth,h=innerHeight;
-      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-      ctx.clearRect(0,0,w,h);
-      ctx.fillStyle=ctx.strokeStyle=snow?'#ffffffd4':'#ecf7ff93';
-      ctx.beginPath();
-      for(let i=0;i<Math.min(950,w*h/1200)*amount;i++){
-        const [a,b,c]=particles[i], v=(.55+c)*t;
-        const x=(a*w+(snow?Math.sin(v*.001+i)*23:-v*.16)+w*100000)%w;
-        const y=(b*h+v*(snow ? .058 : .87))%h;
-        ctx.moveTo(x,y);
-        if(snow)ctx.arc(x,y,.6+1.8*c,0,Math.PI*2);
-        else ctx.lineTo(x-3*c,y+17*c);
-      }
-      if(snow)ctx.fill();else ctx.stroke();
-      if(!reduced)frame=requestAnimationFrame(draw);
-    }
-    draw(performance.now());
-  };
-}
-
+// World-space volumetric rain/snow lives in Precipitation.js; no screen-space overlay canvas.
 export function setupTime(app){
   const panel=get('sun-panel'),toggle=get('light'),date=get('date'),minute=get('minute');
   const liveBtn=get('live-time'),strength=get('strength');
-  const rain=precipitation(),trees=[],lawns=new Set();
+  const trees=[],lawns=new Set();
   app.scene.traverse(m=>{
     if(m.isInstancedMesh&&m.instanceColor&&/crown|vegetation/.test(m.name))trees.push(m);
     if(m.material?.userData?.surface==='grass')lawns.add(m.material);
@@ -117,7 +86,7 @@ export function setupTime(app){
     const day=app.day,cloud=[0,.72,.45,.97,.78][kind]*amount;
     day.sun.intensity*=1-cloud;
     day.hemi.intensity*=1+cloud*.33;
-    const mist=new THREE.Color(kind===4?0xdceaf4:0xb2c2cb).multiplyScalar(1-.85*day.night.value);
+    const mist=new THREE.Color(kind===4?0xc2d2e0:0xb2c2cb).multiplyScalar(1-.85*day.night.value);
     day.sky.material.uniforms.zenith.value.lerp(mist,cloud);
     day.scene.fog.color.lerp(mist,cloud);
     day.sky.material.uniforms.haze.value.copy(day.scene.fog.color);
@@ -142,7 +111,7 @@ export function setupTime(app){
       lastColour=key;
     }
     for(const mat of lawns)mat.emissiveIntensity=1-.83*day.night.value;
-    rain(kind,amount);
+    app.precip.setWeather(kind,amount,day.night.value);
     app.invalidate();
   }
   function stop(){live=false;clearTimeout(timer);}
