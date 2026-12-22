@@ -9,23 +9,23 @@ import { heightAt } from '../campus/Terrain.js';
 const PRESETS = {
   rainNear: {
     type: 'rain', count: 42000, size: [220, 110, 220], follow: true, lowDepth: 4,
-    speed: [8.5, 14.0], len: [1.1, 2.6], width: 0.022, opacity: 0.72,
-    color: 0xdbe9f5, edge: 0.1, bottom: [1.2, 5.0], camFade: [0.7, 3.2], round: 0,
+    speed: [11.5, 17.5], len: [1.3, 3.0], width: 0.022, opacity: 0.72,
+    color: 0xdbe9f5, edge: 0.1, bottom: [1.2, 5.0], camFade: [0.7, 3.2], round: 0, fogFade: 0.9,
   },
   rainFar: {
     type: 'rain', count: 28000, size: [1700, 240, 1700], follow: false, lowDepth: 10,
-    speed: [8.5, 14.0], len: [3.2, 6.5], width: 0.22, opacity: 0.36,
-    color: 0xcbdbe8, edge: 0.08, bottom: [4, 14], camFade: [30, 95], round: 1,
+    speed: [11.5, 17.5], len: [4.2, 8.0], width: 0.32, opacity: 0.55,
+    color: 0xcbdbe8, edge: 0.08, bottom: [4, 14], camFade: [30, 95], round: 1, fogFade: 0.55,
   },
   snowNear: {
     type: 'snow', count: 32000, size: [220, 110, 220], follow: true, lowDepth: 8,
-    speed: [0.8, 1.9], flake: [0.11, 0.30], sway: 1.15, opacity: 1.0,
-    color: 0xffffff, edge: 0.1, bottom: [1.0, 10.0], camFade: [0.9, 3.6], round: 0,
+    speed: [2.0, 3.8], flake: [0.13, 0.34], sway: 1.2, opacity: 1.0,
+    color: 0xffffff, edge: 0.1, bottom: [1.0, 10.0], camFade: [0.9, 3.6], round: 0, fogFade: 0.88,
   },
   snowFar: {
-    type: 'snow', count: 26000, size: [1600, 200, 1600], follow: false, lowDepth: 12,
-    speed: [0.8, 1.9], flake: [0.7, 1.35], sway: 0.75, opacity: 0.68,
-    color: 0xf2f8ff, edge: 0.08, bottom: [2, 18], camFade: [30, 95], round: 1,
+    type: 'snow', count: 30000, size: [1600, 200, 1600], follow: false, lowDepth: 12,
+    speed: [2.0, 3.8], flake: [1.3, 2.6], sway: 0.75, opacity: 0.95,
+    color: 0xf2f8ff, edge: 0.08, bottom: [2, 18], camFade: [25, 80], round: 1, fogFade: 0.45,
   },
 };
 
@@ -112,6 +112,7 @@ const RAIN_VERT = /* glsl */ `
 const RAIN_FRAG = /* glsl */ `
   uniform vec3 uColor;
   uniform float uOpacity;
+  uniform float uFogFade;
   ${FOG_PARS}
   varying float vAlpha;
   varying float vSide;
@@ -123,7 +124,7 @@ const RAIN_FRAG = /* glsl */ `
     float across = 1.0 - smoothstep(0.05, 1.0, abs(vSide));
     float along = mix(1.0, 0.32, vAlong); // 雨丝下端（迎面端）更亮，尾端渐隐
     float fog = smoothstep(uFogNear, uFogFar, vDist);
-    float a = vAlpha * across * along * uOpacity * (1.0 - fog * 0.9);
+    float a = vAlpha * across * along * uOpacity * (1.0 - fog * uFogFade);
     if (a < 0.004) discard;
     vec3 col = mix(uColor * vGrain, uFogColor, fog);
     gl_FragColor = vec4(col, a);
@@ -146,6 +147,7 @@ const SNOW_VERT = /* glsl */ `
   uniform vec2 uCamFade;
   uniform float uRound;
   uniform float uPointScale;
+  uniform float uSizeBoost;
   uniform float uMaxPoint;
 
   attribute vec3 aSeed;
@@ -182,7 +184,7 @@ const SNOW_VERT = /* glsl */ `
     vec4 mv = viewMatrix * vec4(w, 1.0);
     gl_Position = projectionMatrix * mv;
     float sizeM = mix(uFlake.x, uFlake.y, aRand.w);
-    gl_PointSize = clamp(uPointScale * sizeM / max(0.6, -mv.z), 1.0, uMaxPoint);
+    gl_PointSize = clamp(uPointScale * sizeM * uSizeBoost / max(0.6, -mv.z), 1.0, uMaxPoint);
 
     vDist = max(0.0, -mv.z);
     vAlpha = edge * groundFade * camFade * show;
@@ -194,6 +196,7 @@ const SNOW_VERT = /* glsl */ `
 const SNOW_FRAG = /* glsl */ `
   uniform vec3 uColor;
   uniform float uOpacity;
+  uniform float uFogFade;
   ${FOG_PARS}
   varying float vAlpha;
   varying float vPhase;
@@ -210,7 +213,7 @@ const SNOW_FRAG = /* glsl */ `
     float body = smoothstep(1.0, 0.2, r);
     float core = smoothstep(0.42, 0.0, r0);
     float fog = smoothstep(uFogNear, uFogFar, vDist);
-    float a = vAlpha * uOpacity * (body * 0.82 + core * 0.3) * (1.0 - fog * 0.88);
+    float a = vAlpha * uOpacity * (body * 0.82 + core * 0.3) * (1.0 - fog * uFogFade);
     if (a < 0.004) discard;
     vec3 col = mix(uColor * (0.88 + 0.12 * vGrain), uFogColor, fog);
     gl_FragColor = vec4(col, a);
@@ -290,6 +293,7 @@ export class Precipitation {
         uRound: { value: cfg.round },
         uColor: { value: new THREE.Color(cfg.color) },
         uOpacity: { value: cfg.opacity },
+        uFogFade: { value: cfg.fogFade ?? 0.9 },
         uFogColor: { value: new THREE.Color() },
         uFogNear: { value: 1 },
         uFogFar: { value: 1000 },
@@ -342,9 +346,11 @@ export class Precipitation {
         uCamFade: { value: new THREE.Vector2(...cfg.camFade) },
         uRound: { value: cfg.round },
         uPointScale: { value: 1200 },
-        uMaxPoint: { value: 44 },
+        uSizeBoost: { value: 1 },
+        uMaxPoint: { value: 64 },
         uColor: { value: new THREE.Color(cfg.color) },
         uOpacity: { value: cfg.opacity },
+        uFogFade: { value: cfg.fogFade ?? 0.88 },
         uFogColor: { value: new THREE.Color() },
         uFogNear: { value: 1 },
         uFogFar: { value: 1000 },
@@ -416,6 +422,10 @@ export class Precipitation {
     const bufferHeight = this.renderer.domElement.height || innerHeight;
     const pointScale = bufferHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5));
     const dayLight = 1 - 0.42 * night;
+    // 镜头拉远后远景雨幕/雪片按距离加粗加大，保证俯瞰时仍看得清在降水
+    const camD = camera.position.distanceTo(target);
+    const farScale = 1 + Math.max(0, camD - 250) / 450;
+    const farLen = 1 + Math.max(0, camD - 250) / 800;
 
     for (const layer of this.layers) {
       if (!layer.mesh.visible) continue;
@@ -433,9 +443,14 @@ export class Precipitation {
       u.uAmount.value = this.amount;
       if (layer.rain) {
         u.uColor.value.copy(layer.baseColor).multiplyScalar(dayLight);
+        if (!layer.follow) {
+          u.uWidth.value = cfg.width * farScale;
+          u.uLen.value.set(cfg.len[0] * farLen, cfg.len[1] * farLen);
+        }
       } else {
         u.uColor.value.copy(layer.baseColor).multiplyScalar(0.98 - 0.3 * night);
         u.uPointScale.value = pointScale;
+        u.uSizeBoost.value = layer.follow ? 1 : farScale * 0.92;
       }
       if (fog) {
         u.uFogColor.value.copy(fog.color);
