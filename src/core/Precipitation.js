@@ -1,5 +1,27 @@
 import * as THREE from 'three';
-import { heightAt } from '../campus/Terrain.js';
+import { heightAt, getLakeLayout } from '../campus/Terrain.js';
+import landscapeData from '../campus/campusLandscape.js';
+import buildingsData from '../../_ref/buildings-v2.json';
+import { stadiumPolygon } from '../campus/SiteLayout.js';
+
+function makePoly(points) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [x, z] of points) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+  }
+  return { pts: points, minX, maxX, minZ, maxZ };
+}
+function polyHit(poly, x, z) {
+  if (!poly || x < poly.minX || x > poly.maxX || z < poly.minZ || z > poly.maxZ) return false;
+  const p = poly.pts;
+  let inside = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const a = p[i], b = p[j];
+    if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
 
 // 世界空间体积降水：
 // - 近场密盒：围绕镜头注视点的一片 220×110×220m 正方形体积，粒子锚定在世界坐标里下落，镜头旋转/缩放不改变它们的位置；
@@ -251,26 +273,30 @@ const SPLASH_VERT = /* glsl */ `
   uniform float uTime;
   uniform vec2 uFocus;
   uniform float uHalf;
+  uniform float uSizeScale;
 
   attribute vec3 aCenter;
   attribute vec3 aPhase;
   attribute vec2 aCorner;
+  attribute float aWater;
 
   varying vec2 vCorner;
   varying float vLife;
   varying float vFade;
   varying float vDist;
+  varying float vWater;
 
   void main() {
     float rate = 1.5 + 1.7 * aPhase.y;
     float life = fract(uTime * rate + aPhase.x * 9.0);
     vLife = life;
-    float size = mix(0.07, 0.27, life) * (0.65 + 0.7 * aPhase.z);
+    float size = mix(0.07, 0.27, life) * (0.65 + 0.7 * aPhase.z) * uSizeScale * mix(1.0, 1.32, aWater);
     vec3 world = aCenter + vec3(aCorner.x, 0.0, aCorner.y) * size;
     float ex = 1.0 - smoothstep(uHalf * 0.68, uHalf * 0.95, abs(aCenter.x - uFocus.x));
     float ez = 1.0 - smoothstep(uHalf * 0.68, uHalf * 0.95, abs(aCenter.z - uFocus.y));
     vFade = ex * ez;
     vCorner = aCorner;
+    vWater = aWater;
     vec4 mv = viewMatrix * vec4(world, 1.0);
     vDist = -mv.z;
     gl_Position = projectionMatrix * mv;
@@ -286,6 +312,7 @@ const SPLASH_FRAG = /* glsl */ `
   varying float vLife;
   varying float vFade;
   varying float vDist;
+  varying float vWater;
 
   void main() {
     float r = length(vCorner);
@@ -293,7 +320,7 @@ const SPLASH_FRAG = /* glsl */ `
     float core = (1.0 - smoothstep(0.0, 0.42, r)) * (1.0 - smoothstep(0.03, 0.22, vLife));
     float fade = 1.0 - smoothstep(0.45, 1.0, vLife);
     float fog = smoothstep(uFogNear, uFogFar, vDist);
-    float a = (ring * fade * 0.75 + core * 0.8) * vFade * uOpacity * (1.0 - fog * uFogFade);
+    float a = (ring * fade * 0.75 + core * 0.8) * vFade * uOpacity * (1.0 - fog * uFogFade) * mix(1.0, 1.25, vWater);
     if (a < 0.004) discard;
     vec3 col = mix(uColor, uFogColor, fog);
     gl_FragColor = vec4(col, a);
@@ -332,13 +359,34 @@ export class Precipitation {
     }
     this.splash = this.buildSplash();
     this.group.add(this.splash.mesh);
-    // 雨点落点高度：heightAt 只有地形，运动场草坪/铺装比地形抬高 0.15~0.6m，需向下打一条射线取实际表面高度（限频）
-    this._ray = new THREE.Raycaster();
-    this._rayDir = new THREE.Vector3(0, -1, 0);
-    this._rayOrigin = new THREE.Vector3();
-    this._surfT = -1;
+    // 雨点落点高度：按位置解析真实表面（湖面/水池/田径场分层/校内铺装/校外地形），不再共用一个焦点高度
+    this._lastWater = 0;
+    this._campusPoly = makePoly(buildingsData.meta.boundary_m);
+    const lake = getLakeLayout();
+    this._lakePoly = lake?.shore ? makePoly(lake.shore) : null;
+    this._lakeY = lake?.waterY ?? 0;
+    const pond = landscapeData.water.find((p) => p.id === 'library-pond');
+    this._pondPoly = pond?.polygon ? makePoly(pond.polygon) : null;
+    this._tracks = (landscapeData.tracks || []).map((t) => ({
+      inner: makePoly(stadiumPolygon({ ...t, width: t.width - 22, depth: t.depth - 22 })),
+      mid: makePoly(stadiumPolygon(t)),
+      apron: makePoly(stadiumPolygon(t, 4)),
+    }));
     this.campusGroundY = heightAt(this.campus.x, this.campus.z);
     this.applyKind();
+  }
+
+  surfaceAt(x, z) {
+    if (polyHit(this._lakePoly, x, z)) { this._lastWater = 1; return this._lakeY + 0.06; }
+    if (polyHit(this._pondPoly, x, z)) { this._lastWater = 1; return 0.26 + 0.06; }
+    this._lastWater = 0;
+    const base = heightAt(x, z);
+    for (const t of this._tracks) {
+      if (polyHit(t.inner, x, z)) return base + 0.65;
+      if (polyHit(t.mid, x, z)) return base + 0.43;
+      if (polyHit(t.apron, x, z)) return base + 0.35;
+    }
+    return base + (polyHit(this._campusPoly, x, z) ? 0.15 : 0) + 0.05;
   }
 
   buildRain(name, cfg, seed) {
@@ -468,7 +516,7 @@ export class Precipitation {
   }
 
   buildSplash() {
-    const count = 1400;
+    const count = 2000;
     const span = 110;
     const rnd = rng(997733);
     const geo = new THREE.InstancedBufferGeometry();
@@ -478,6 +526,7 @@ export class Precipitation {
     const centers = new Float32Array(count * 3);
     const phases = new Float32Array(count * 3);
     const seeds = new Float32Array(count * 2);
+    const waters = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       seeds[i * 2] = rnd();
       seeds[i * 2 + 1] = rnd();
@@ -489,6 +538,9 @@ export class Precipitation {
     centerAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aCenter', centerAttr);
     geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 3));
+    const waterAttr = new THREE.InstancedBufferAttribute(waters, 1);
+    waterAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aWater', waterAttr);
     geo.instanceCount = count;
     const mat = new THREE.ShaderMaterial({
       name: 'precip-splash',
@@ -498,6 +550,7 @@ export class Precipitation {
         uTime: { value: 0 },
         uFocus: { value: new THREE.Vector2() },
         uHalf: { value: span * 0.5 },
+        uSizeScale: { value: 1 },
         uColor: { value: new THREE.Color(0xd7e6f2) },
         uOpacity: { value: 0.55 },
         uFogFade: { value: 0.8 },
@@ -515,7 +568,7 @@ export class Precipitation {
     mesh.frustumCulled = false;
     mesh.renderOrder = 29;
     mesh.visible = false;
-    return { mesh, mat, count, span, seeds, centerAttr, baseColor: new THREE.Color(0xd7e6f2), surfY: 0 };
+    return { mesh, mat, count, span, seeds, centerAttr, waterAttr, baseColor: new THREE.Color(0xd7e6f2) };
   }
 
   applyKind() {
@@ -626,36 +679,26 @@ export class Precipitation {
     const splashOn = this.kind === 3 && camD < 420;
     splash.mesh.visible = splashOn;
     if (splashOn) {
-      const half = splash.span * 0.5, S = splash.span;
-      const arr = splash.centerAttr.array, seeds = splash.seeds;
+      // 覆盖范围随镜头距离放大：近景 110m，中远景最多 250m，避免画面边缘成片没有雨点
+      const S = Math.min(250, Math.max(110, camD * 0.62));
+      const half = S * 0.5;
+      const arr = splash.centerAttr.array, seeds = splash.seeds, waterArr = splash.waterAttr.array;
       const fx = this.focus.x, fz = this.focus.y;
-      if (t - this._surfT > 0.25) {
-        this._surfT = t;
-        this._rayOrigin.set(fx, focusGround + 90, fz);
-        this._ray.set(this._rayOrigin, this._rayDir);
-        const hits = this._ray.intersectObjects(this.scene.children, true);
-        let sy = focusGround;
-        for (const h of hits) {
-          const o = h.object;
-          if (!o.isMesh || (o.material && o.material.transparent)) continue;
-          sy = h.point.y;
-          break;
-        }
-        splash.surfY = sy;
-      }
-      const surfY = splash.surfY;
       for (let i = 0; i < splash.count; i++) {
         const wx = (((seeds[i * 2] * S - fx + half) % S) + S) % S + fx - half;
         const wz = (((seeds[i * 2 + 1] * S - fz + half) % S) + S) % S + fz - half;
         arr[i * 3] = wx;
-        arr[i * 3 + 1] = Math.max(surfY, heightAt(wx, wz)) + 0.05;
+        arr[i * 3 + 1] = this.surfaceAt(wx, wz);
         arr[i * 3 + 2] = wz;
+        waterArr[i] = this._lastWater;
       }
       splash.centerAttr.needsUpdate = true;
+      splash.waterAttr.needsUpdate = true;
       const u = splash.mat.uniforms;
       u.uTime.value = t;
       u.uFocus.value.set(fx, fz);
       u.uHalf.value = half;
+      u.uSizeScale.value = 1 + Math.max(0, camD - 110) / 320;
       u.uColor.value.copy(splash.baseColor).multiplyScalar(dayLight);
       if (fog) {
         u.uFogColor.value.copy(fog.color);

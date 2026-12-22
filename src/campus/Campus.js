@@ -573,6 +573,11 @@ export class Campus {
     mesh.position.y = 0.15;
     mesh.name = 'campus-ground';
     material.userData.surface = 'paving';
+    if (isCampusSlope()) {
+      // 两处绿山的草绿在顶点色里，保留独立网格并标记，供 Season.js 给山体做枯黄/积雪
+      material.userData.hillGround = true;
+      mesh.userData.keepGeometry = true;
+    }
     this.ground = mesh;
     mesh.receiveShadow = true;
     drapeGeometry(geometry, mesh);

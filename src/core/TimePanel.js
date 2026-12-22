@@ -55,6 +55,8 @@ export function setupTime(app){
 
     if(!date.value)date.value=chinaClock().date;
     const month=Number(date.value.slice(5,7)),season=Math.floor((month+9)%12/3);
+    // 夏天不下雪：无论是先点飘雪再切夏季，还是夏季里点飘雪，都回落到晴朗并弹提示
+    if(season===1&&kind===4){kind=0;app.ui?.notify('太热啦');}
     const t=+minute.value,sun=solar(t),amount=+strength.value/100;
     const time=pad(Math.floor(t/60))+':'+pad(t%60);
     const phase=sun.elevation< -6?3:sun.elevation>16?1:t<720?0:2;

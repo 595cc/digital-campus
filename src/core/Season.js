@@ -106,6 +106,44 @@ function hookTerrain(mat, center) {
   mat.customProgramCacheKey = () => 'season-terrain';
 }
 
+// 校内两处绿山：草绿写在 campus-ground 的顶点色里（材质标的是 paving），这里按绿色像素识别山体，
+// 冬季无雪转枯黄、降雪时覆白并补一点自发光；铺装/平台不参与。保留并串联原有的 paving 着色器钩子。
+function hookHillGround(mat) {
+  const u = {
+    uHillSnow: { value: 0 },
+    uHillSnowEmissive: { value: 0 },
+    uHillDry: { value: 0 },
+    uHillSnowColor: { value: new THREE.Color(0.93, 0.955, 0.99) },
+    uHillDryColor: { value: new THREE.Color(0x9c8b68) },
+  };
+  mat.userData.seasonHill = u;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (typeof prev === 'function') prev.call(mat, shader, renderer);
+    Object.assign(shader.uniforms, u);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uHillSnow;
+        uniform float uHillSnowEmissive;
+        uniform float uHillDry;
+        uniform vec3 uHillSnowColor;
+        uniform vec3 uHillDryColor;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec3 hc = diffuseColor.rgb;
+          float hillG = smoothstep(0.02, 0.075, hc.g - max(hc.r, hc.b));
+          float hLum = dot(hc, vec3(0.299, 0.587, 0.114));
+          vec3 dryC = uHillDryColor * (0.45 + 1.8 * hLum);
+          vec3 snowC = uHillSnowColor * (0.62 + 1.75 * hLum);
+          vec3 c = mix(hc, dryC, clamp(hillG * uHillDry * 0.78, 0.0, 1.0));
+          c = mix(c, snowC, clamp(hillG * uHillSnow, 0.0, 1.0));
+          diffuseColor.rgb = c;
+          totalEmissiveRadiance += uHillSnowColor * (uHillSnowEmissive * hillG);
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'season-hillground';
+}
+
 export function createSeasonController(app) {
   const lib = getTreeLibrary();
   const scene = app.scene;
@@ -165,14 +203,18 @@ export function createSeasonController(app) {
     }
   }
 
-  const lawns = new Set(), terrain = [];
+  const lawns = new Set(), terrain = [], hills = new Set();
   scene.traverse((m) => {
     if (m.material?.userData?.surface === 'grass') lawns.add(m.material);
+    if (m.material?.userData?.hillGround) hills.add(m.material);
     if (m.name === 'terrain') terrain.push(m.material);
   });
   for (const mat of lawns) { mat.userData.seasonBase ??= mat.color.clone(); }
   for (const mat of terrain) {
     if (!mat.userData.seasonTerrain) hookTerrain(mat, center);
+  }
+  for (const mat of hills) {
+    if (!mat.userData.seasonHill) hookHillGround(mat);
   }
 
   // 屋顶（userData.roof，已合批的批次材质也带此标记）：降雪时靠自发光覆白
@@ -197,9 +239,9 @@ export function createSeasonController(app) {
       const col = new THREE.Color(hex);
       let m = mix;
       if (snow > 0.01) {
-        // 降雪：树冠整体覆白（用略高于 1 的线性亮度抵消受光面偏暗，雪要白得明显）
+        // 降雪：树冠整体覆白（用高于 1 的线性亮度抵消背光面偏暗，雪要白得明显）
         const s = Math.min(1, snow * 1.12);
-        col.copy(ICE).multiplyScalar(1.55);
+        col.copy(ICE).multiplyScalar(2.08);
         m = m + (0.99 - m) * s;
       }
       for (const mat of [lib.matLeaf[key], lib.matCanopy[key]]) {
@@ -237,6 +279,10 @@ export function createSeasonController(app) {
       if (!mat.vertexColors && snowAmt > 0.01) mat.color.lerp(new THREE.Color(0xeef4fb), Math.min(1, snowAmt * 0.62));
       mat.emissive.copy(SNOW);
     }
+    for (const mat of hills) {
+      const u = mat.userData.seasonHill;
+      if (u) u.uHillDry.value = season === 3 ? 1 : 0;
+    }
   }
 
   function applyEmissive(season, snow, night) {
@@ -245,6 +291,12 @@ export function createSeasonController(app) {
     const frost = season === 3 ? 0.1 : 0;
     for (const mat of lawns) mat.emissiveIntensity = (snowAmt * 0.78 + frost * 0.5) * dim;
     for (const mat of roofs) mat.emissiveIntensity = snowAmt * 0.54 * dim;
+    for (const mat of hills) {
+      const u = mat.userData.seasonHill;
+      if (!u) continue;
+      u.uHillSnow.value = snowAmt > 0.01 ? Math.min(1, snowAmt * 1.15) * 0.96 : 0;
+      u.uHillSnowEmissive.value = snowAmt * 0.5 * dim;
+    }
   }
 
   return {
