@@ -48,7 +48,7 @@ for obj in parts:
     vertex_count+=len(obj.data.vertices);face_count+=len(obj.data.polygons)
 assert abs(lower)<1e-6, f'Model ground starts at {lower} Blender metres'
 assert 20<upper<21, f'Unexpected model height {upper}'
-assert len([p for p in parts if p.name.startswith('C02-roof-lattice-')]) == 31
+assert not any(p.name.startswith('C02-roof-lattice-') or p.name in ('C02-roof-panel','C02-roof-panel-base') for p in parts), 'Roof lattice/panel must be removed'
 roof=next(o for o in parts if o.name=='C02-main-roof-slab')
 equipment=next(o for o in parts if o.name=='C02-roof-equipment')
 roof_top=max((roof.matrix_local@v.co).z for v in roof.data.vertices)
@@ -71,7 +71,7 @@ mins=[min(a['min'][i] for a in positions if 'min' in a) for i in range(3)]
 maxs=[max(a['max'][i] for a in positions if 'max' in a) for i in range(3)]
 assert abs(mins[1])<1e-5 and 20<maxs[1]<21, (mins,maxs)
 manifest=json.loads((root/'src/assets/models/C02-xinnian.json').read_text(encoding='utf-8'))
-assert manifest['revision']==7 and 'entranceMarker' not in manifest and len(manifest['references'])>=6
+assert manifest['revision']==8 and 'entranceMarker' not in manifest and len(manifest['references'])>=6
 assert manifest['dimensions']['frontOpeningWidth']>manifest['dimensions']['entryPortalWidth']
 assert manifest['dimensions']['frontOpeningBottomWidth']<manifest['dimensions']['frontOpeningWidth']
 assert manifest['dimensions']['entryPortalBottomWidth']<manifest['dimensions']['entryPortalWidth']

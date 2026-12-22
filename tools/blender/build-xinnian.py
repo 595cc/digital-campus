@@ -237,22 +237,8 @@ for edge, width, depth, x, z in [
 box('C02-roof-equipment', 3.5, .5, 2.6, ROOF,
     W*.39, ROOF_TOP+.25, -D*.18, .025)
 
-# The roof crop shows a square diagonal lattice to the rear and a smaller
-# dark panel nearer the entrance. No interior void or use is inferred.
-box('C02-roof-lattice-base', 25.6, .12, 25.6, DARK, 0, ROOF_TOP+.06, -12.1)
-for side in (-1,1):
-    for i in range(-7,8):
-        p=i*1.6
-        span=(12.8-abs(p))*2*math.sqrt(2)
-        cross=box(f'C02-roof-lattice-{side}-{i}', span, .17, .26, REVEAL,
-                  p, ROOF_TOP+.205, -12.1+side*p)
-        # Mesh vertices are already expressed in the building frame.
-        from mathutils import Matrix, Vector
-        pivot=Vector((p,12.1-side*p,ROOF_TOP+.205))
-        turn=Matrix.Rotation(math.radians(side*45),4,'Z')
-        cross.data.transform(Matrix.Translation(pivot) @ turn @ Matrix.Translation(-pivot))
-box('C02-roof-panel-base', 13, .18, 12.5, BASE, 0, ROOF_TOP+.09, 13.7)
-box('C02-roof-panel', 12, .15, 11.5, TRIM, 0, ROOF_TOP+.255, 13.7)
+# 屋面保持完整平屋顶：原先按卫星图估做的斜向格栅与浅色面板缺乏实拍依据、
+# 俯视像两块摊开的板子，已整体移除；只保留屋面设备与四个通风口小方块。
 for x in (-3.6,3.6):
     for z in (24,30):
         box(f'C02-roof-vent-{x}-{z}', 1.7, .48, 1.3, DARK, x, ROOF_TOP+.24,z)
@@ -295,7 +281,7 @@ bpy.ops.export_scene.gltf(filepath=str(glb_path),export_format='GLB',use_selecti
     export_cameras=False,export_lights=False)
 mesh_count=sum(obj.type=='MESH' for obj in bpy.context.scene.objects)
 manifest={
-    'id':'C02','name':BUILDING['name'],'revision':7,'createdOn':'2026-12-18',
+    'id':'C02','name':BUILDING['name'],'revision':8,'createdOn':'2026-12-22',
     'generator':'tools/blender/build-xinnian.py','blenderVersion':bpy.app.version_string,
     'coordinates':'metres; local X right / Y up / Z facade; site yaw applied by adapter',
     'fit':FIT,'footprint':BUILDING['polygon'],
@@ -312,7 +298,7 @@ manifest={
                   '_ref/refs/user-2026-12-15/c02-front-center-b.jpg'],
     'limits':['Reconstructed from saved VR and supplied real-photo views; no original VR mesh was extracted.',
               'Footprint, placement and orientation inherit the campus data; opening taper and side-window dimensions are visual estimates.',
-              'The opposite facade is unverified. Roof lattice and panel locations approximate the satellite crop.',
+              'The opposite facade is unverified. Roof is a plain slab with equipment and vents; satellite-derived lattice and panel were removed.',
               'Terracotta colour, reflectance and joint spacing estimated from the front photographs.'],
     'meshCount':mesh_count,'glbBytes':glb_path.stat().st_size
 }

@@ -1,8 +1,8 @@
 {
   "id": "C02",
   "name": "理想信念教育基地",
-  "revision": 7,
-  "createdOn": "2026-12-18",
+  "revision": 8,
+  "createdOn": "2026-12-22",
   "generator": "tools/blender/build-xinnian.py",
   "blenderVersion": "5.2.1 LTS",
   "coordinates": "metres; local X right / Y up / Z facade; site yaw applied by adapter",
@@ -76,13 +76,13 @@
   "limits": [
     "Reconstructed from saved VR and supplied real-photo views; no original VR mesh was extracted.",
     "Footprint, placement and orientation inherit the campus data; opening taper and side-window dimensions are visual estimates.",
-    "The opposite facade is unverified. Roof lattice and panel locations approximate the satellite crop.",
+    "The opposite facade is unverified. Roof is a plain slab with equipment and vents; satellite-derived lattice and panel were removed.",
     "Terracotta colour, reflectance and joint spacing estimated from the front photographs."
   ],
-  "meshCount": 135,
-  "glbBytes": 94488,
+  "meshCount": 102,
+  "glbBytes": 73100,
   "sourceModel": "models/blender/C02-xinnian.blend",
-  "editableComponentCount": 135,
+  "editableComponentCount": 102,
   "webDrawCallMeshes": 7,
   "materialNames": [
     "blue-smoke-glass",
@@ -93,7 +93,7 @@
     "porcelain-portal",
     "terracotta-cladding"
   ],
-  "exportBytes": 94488,
+  "exportBytes": 73100,
   "officialVrApiSha256": "9191f5bdad04bd3cfe6db5b5b5054d2fa93e233647e5d411d9931e069993e4f1",
   "officialTourXmlSha256": "a15cd931960861a89516e26d4b800ae414389592fa4c9f21ff61e9a5aea2f34f",
   "panoramaSceneCount": 109,
