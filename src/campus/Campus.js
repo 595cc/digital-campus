@@ -290,10 +290,9 @@ export class Campus {
   roofMaterial(building) {
     const hex = ROOF_COLOR_BY_ID.get(building.id) || '#8f969a';
     if (!this.roofMaterials.has(hex)) {
-      this.roofMaterials.set(
-        hex,
-        new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, metalness: 0.04 })
-      );
+      const mat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, metalness: 0.04 });
+      mat.userData.surface = 'roof';
+      this.roofMaterials.set(hex, mat);
     }
     return this.roofMaterials.get(hex);
   }

@@ -4,29 +4,20 @@ import { installGlass } from './Glass.js';
 import geo from '../../_ref/georef.json';
 import { chinaClock, sunPosition } from './Solar.js';
 import { icon } from './Icons.js';
+import { createSeasonController, applySeasonAtmosphere } from './Season.js';
 
 const get=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
 const seasons=['春','夏','秋','冬'];
 const weather=['晴朗','多云','薄雾','雨天','飘雪'];
 const symbols=['sun','cloud','mist','rain','snow'];
-const palettes=[
-  [0x95bf66,0x6f9e50,0xc3d76a,0xe99da7,0x83b866],
-  [0x357652,0x709e3c,0x468145,0x5f914b,0x93ad45],
-  [0xc85025,0xe19329,0x918237,0x9e3822,0xffb530],
-  [0x8b9180,0x7e8172,0xb7ae91,0x6e847d,0x98a49d]
-];
 
 // World-space volumetric rain/snow lives in Precipitation.js; no screen-space overlay canvas.
 export function setupTime(app){
   const panel=get('sun-panel'),toggle=get('light'),date=get('date'),minute=get('minute');
   const liveBtn=get('live-time'),strength=get('strength');
-  const trees=[],lawns=new Set();
-  app.scene.traverse(m=>{
-    if(m.isInstancedMesh&&m.instanceColor&&/crown|vegetation/.test(m.name))trees.push(m);
-    if(m.material?.userData?.surface==='grass')lawns.add(m.material);
-  });
-  let kind=0,live=false,timer,lastColour;
+  const seasonCtrl=createSeasonController(app);
+  let kind=0,live=false,timer;
   function group(id,titles,icons,choose){
     return titles.map((title,i)=>{
       const b=document.createElement('button');
@@ -84,6 +75,7 @@ export function setupTime(app){
     get('amount').textContent=strength.value+'%';
     app.day.useSun(sun);
     const day=app.day,cloud=[0,.72,.45,.97,.78][kind]*amount;
+    applySeasonAtmosphere(day,season);
     day.sun.intensity*=1-cloud;
     day.hemi.intensity*=1+cloud*.33;
     const mist=new THREE.Color(kind===4?0xc2d2e0:0xb2c2cb).multiplyScalar(1-.85*day.night.value);
@@ -93,24 +85,7 @@ export function setupTime(app){
     day.haze=[0,.12,.88,.55,.52][kind]*amount;
     document.body.classList.toggle('night',day.night.value>.57);
     const snow=kind===4?amount:0;
-    const key=season+'-'+snow;
-    if(lastColour!==key){
-      const color=new THREE.Color(),ice=new THREE.Color(0xeaf5ff);
-      for(const mesh of trees){
-        for(let i=0;i<mesh.count;i++){
-          color.setHex(palettes[season][(i*17+Math.floor(i/7))%5]).lerp(ice,snow*.8);
-          mesh.setColorAt(i,color);
-        }
-        mesh.instanceColor.needsUpdate=true;
-      }
-      for(const mat of lawns){
-        mat.userData.baseTint??=mat.color.clone();
-        mat.color.copy(mat.userData.baseTint).multiply(color.setHex([0xeaffc9,0xbeebde,0xffc984,0xd6c8b0][season]));
-        mat.emissive.copy(ice).multiplyScalar(snow*.56);
-      }
-      lastColour=key;
-    }
-    for(const mat of lawns)mat.emissiveIntensity=1-.83*day.night.value;
+    seasonCtrl.apply(season,snow,day.night.value);
     app.precip.setWeather(kind,amount,day.night.value);
     app.invalidate();
   }

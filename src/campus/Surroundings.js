@@ -244,8 +244,8 @@ function exteriorTrees(scene, landscape, outskirts) {
         const wood=new THREE.InstancedMesh(geo.wood,lib.matWood,items.length);
         const leaves=new THREE.InstancedMesh(geo.leaves,lib.matLeaf[species],items.length);
         const core=geo.core?new THREE.InstancedMesh(geo.core,lib.matCanopy[species],items.length):null;
-        wood.name='context-tree-wood';leaves.name='context-tree-leaves';
-        if(core)core.name='context-tree-core';
+        wood.name=`context-tree-${species}-wood`;leaves.name=`context-tree-${species}-leaves`;
+        if(core)core.name=`context-tree-${species}-core`;
         wood.castShadow=wood.receiveShadow=leaves.castShadow=leaves.receiveShadow=false;
         if(core)core.castShadow=core.receiveShadow=false;
         items.forEach(([x,z,r],i)=>{

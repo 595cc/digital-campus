@@ -120,7 +120,7 @@ export class MingLake {
   flush() {
     for(const [material,list] of this.pending) {
       const geometry=mergeGeometries(list,false);list.forEach(g=>g.dispose());
-      const mesh=new THREE.Mesh(geometry,material);mesh.name='ming-lake-'+(material===this.water?'water':material===this.grass?'banks':material===this.paving?'promenade':material===this.stone?'stairs':'detail');mesh.receiveShadow=true;if(material===this.water)mesh.userData.keepGeometry=true;
+      const mesh=new THREE.Mesh(geometry,material);mesh.name='ming-lake-'+(material===this.water?'water':material===this.grass?'banks':material===this.paving?'promenade':material===this.stone?'stairs':'detail');mesh.receiveShadow=true;if(material===this.water||material===this.grass)mesh.userData.keepGeometry=true;
       mesh.castShadow=material!==this.grass && material!==this.water;this.group.add(mesh);
     }
     this.pending.clear();

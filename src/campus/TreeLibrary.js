@@ -514,6 +514,26 @@ function buildShrub(seed, lite) {
   return { wood: lite ? null : wood.build(), leaves: leaves.build() };
 }
 
+// 季节换色：叶簇/内冠贴图本身是绿色，单靠 instanceColor 相乘只会变暗发灰。
+// 在 map 采样后按亮度重映射到季节色，保留叶片明暗和纹理细节，颜色可按树种单独控制。
+function seasonHook(mat) {
+  const season = { mix: { value: 0 }, color: { value: new THREE.Color(0xffffff) } };
+  mat.userData.season = season;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSeasonMix = season.mix;
+    shader.uniforms.uSeasonColor = season.color;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSeasonMix;\nuniform vec3 uSeasonColor;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+#ifdef USE_MAP
+        float seasonLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uSeasonColor * (0.42 + 2.6 * seasonLum), uSeasonMix);
+#endif`);
+  };
+  mat.customProgramCacheKey = () => 'season-hook';
+  return mat;
+}
+
 let library = null;
 export function getTreeLibrary() {
   if (library) return library;
@@ -522,13 +542,13 @@ export function getTreeLibrary() {
   const matWood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0, side: THREE.DoubleSide });
   const matCanopy = {};
   for (const key of Object.keys(canopyTiles)) {
-    matCanopy[key] = new THREE.MeshStandardMaterial({ map: canopyTiles[key], vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+    matCanopy[key] = seasonHook(new THREE.MeshStandardMaterial({ map: canopyTiles[key], vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide }));
   }
   const matLeaf = {};
   for (const key of Object.keys(atlases)) {
-    matLeaf[key] = new THREE.MeshStandardMaterial({
+    matLeaf[key] = seasonHook(new THREE.MeshStandardMaterial({
       map: atlases[key], alphaTest: 0.46, side: THREE.DoubleSide, roughness: 0.86, metalness: 0, vertexColors: true,
-    });
+    }));
   }
   const hero = {}, lite = {};
   for (const [key, sp] of Object.entries(TREE_SPECIES)) {

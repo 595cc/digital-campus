@@ -27,7 +27,7 @@ export class Greenery {
     this.layout=createGreenLayout(isCampusSlope()?greenData.lawnsFlat:greenData.lawns,this.constraints);
     const geometry=siteSurfaceGeometry(this.layout.parts,(x,z)=>heightAt(x,z)+0.19,2,!isCampusSlope(),reliefBounds);
     this.lawns=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:COLORS.lawn,roughness:1}));
-    this.lawns.material.userData.surface='grass';this.lawns.name='greenery-lawns';this.lawns.receiveShadow=true;this.group.add(this.lawns);
+    this.lawns.material.userData.surface='grass';this.lawns.name='greenery-lawns';this.lawns.receiveShadow=true;this.lawns.userData.keepGeometry=true;this.group.add(this.lawns);
     this.addSoilEdges();
   }
 

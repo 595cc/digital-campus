@@ -25,6 +25,10 @@ const defaults = { wall: 0xb5553d, wallLight: 0xf4ebd9, trim: 0xfaf2de, pillar: 
   base: 0xb9af9f, roof: 0x918e85, ...glass };
 
 export function finishArchitecture(model, id) {
+  // 屋面材质先打标记（供冬季降雪覆白），自带写实材质的标杆楼也适用
+  for (const mat of [model.roof, ...(Array.isArray(model.roofs) ? model.roofs : [])]) {
+    if (mat?.isMeshStandardMaterial) mat.userData.roof = true;
+  }
   // 已单独做写实材质的标杆楼（自带贴图/招牌）不再套统一调色板
   if (model.customFinish) return;
   const palette = {...defaults, ...palettes[id]};
@@ -54,6 +58,7 @@ export function applyRoofColours(meshes, colors) {
       const key = id + mat.uuid;
       if (!roofs.has(key)) {
         const roof = mat.clone();
+        roof.userData = { ...mat.userData, roof: true };
         roof.color.set(colors.get(id)).lerp(mat.color, .47);
         roofs.set(key, roof);
       }

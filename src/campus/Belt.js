@@ -142,7 +142,9 @@ export function addWallBelt(scene, wall, outskirts = { corridors: [] }) {
     const grass = new THREE.MeshStandardMaterial({ color: COLORS.lawn, roughness: 1, side: THREE.DoubleSide });
     grass.userData.surface = 'grass';
     make('wall-belt-lawn', top, grass);
-    make('wall-belt-skirt', skirt, new THREE.MeshStandardMaterial({ color: 0x7e9550, roughness: 1, side: THREE.DoubleSide }));
+    const skirtMat = new THREE.MeshStandardMaterial({ color: 0x7e9550, roughness: 1, side: THREE.DoubleSide });
+    skirtMat.userData.surface = 'grass';
+    make('wall-belt-skirt', skirt, skirtMat);
   }
 
   // ── 墙外绿带行道树：沿每条墙段等距排一列 ──
