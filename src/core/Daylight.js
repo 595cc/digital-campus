@@ -134,7 +134,10 @@ export class Daylight {
   update(camera,target) {
     this.sky.position.copy(camera.position);
     const d=camera.position.distanceTo(target);
-    this.scene.fog.near=Math.max(55,d*.74)*(1-(this.haze||0));
-    this.scene.fog.far=d+1370-(this.haze||0)*(1250+d*.27);
+    const haze=this.haze||0;
+    // 雾的起点始终在注视点之后：镜头拉远时校园主体不会被雾越拉越白，只有目标后方的远景渐隐；
+    // 雨雪天只把雾起点略前移、雾程略压短，保留空气感但不吞掉主体。
+    this.scene.fog.near=d+420*(1-.62*haze);
+    this.scene.fog.far=this.scene.fog.near+(1500+d*.55)*(1-.42*haze);
   }
 }
