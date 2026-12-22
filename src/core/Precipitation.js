@@ -12,6 +12,10 @@ function makePoly(points) {
   }
   return { pts: points, minX, maxX, minZ, maxZ };
 }
+function sstep(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
 function polyHit(poly, x, z) {
   if (!poly || x < poly.minX || x > poly.maxX || z < poly.minZ || z > poly.maxZ) return false;
   const p = poly.pts;
@@ -32,14 +36,14 @@ function polyHit(poly, x, z) {
 // - 附加：雨天近地雨点涟漪（贴地水平环）+ 雪天近地吹雪薄雾。
 const PRESETS = {
   rainNear: {
-    type: 'rain', count: 46000, size: [220, 110, 220], follow: true, lowDepth: 4,
-    speed: [11.5, 18.5], len: [0.9, 3.4], width: 0.017, opacity: 0.84, jitter: 1.9,
-    color: 0xc9dbe9, edge: 0.1, bottom: [1.2, 5.0], camFade: [0.7, 3.0], fogFade: 0.9,
+    type: 'rain', count: 72000, size: [220, 110, 220], follow: true, lowDepth: 4,
+    speed: [11.5, 18.5], len: [0.9, 3.4], width: 0.024, opacity: 0.9, jitter: 1.9,
+    color: 0xb4c6d6, edge: 0.1, bottom: [1.2, 5.0], camFade: [0.7, 3.0], fogFade: 0.9,
   },
   rainFar: {
-    type: 'rain', count: 32000, size: [1700, 240, 1700], follow: false, lowDepth: 10,
-    speed: [15.0, 22.0], len: [3.6, 8.0], width: 0.26, opacity: 0.54, jitter: 2.2,
-    color: 0xbfd2e2, edge: 0.1, bottom: [4, 14], camFade: [30, 95], fogFade: 0.55,
+    type: 'rain', count: 64000, size: [1700, 240, 1700], follow: false, lowDepth: 10,
+    speed: [15.0, 22.0], len: [4.0, 8.6], width: 0.3, opacity: 0.7, jitter: 2.2,
+    color: 0xa4b7c8, edge: 0.1, bottom: [4, 14], camFade: [30, 95], fogFade: 0.5,
   },
   snowNear: {
     type: 'snow', count: 40000, size: [220, 110, 220], follow: true, lowDepth: 8,
@@ -274,6 +278,7 @@ const SPLASH_VERT = /* glsl */ `
   uniform vec2 uFocus;
   uniform float uHalf;
   uniform float uSizeScale;
+  uniform float uLift;
 
   attribute vec3 aCenter;
   attribute vec3 aPhase;
@@ -292,9 +297,43 @@ const SPLASH_VERT = /* glsl */ `
     vLife = life;
     float size = mix(0.07, 0.27, life) * (0.65 + 0.7 * aPhase.z) * uSizeScale * mix(1.0, 1.32, aWater);
     vec3 world = aCenter + vec3(aCorner.x, 0.0, aCorner.y) * size;
+    world.y += uLift;
     float ex = 1.0 - smoothstep(uHalf * 0.68, uHalf * 0.95, abs(aCenter.x - uFocus.x));
     float ez = 1.0 - smoothstep(uHalf * 0.68, uHalf * 0.95, abs(aCenter.z - uFocus.y));
     vFade = ex * ez;
+    vCorner = aCorner;
+    vWater = aWater;
+    vec4 mv = viewMatrix * vec4(world, 1.0);
+    vDist = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+// 全景层：粒子固定在校园范围内（建一次不再移动），俯瞰/中远景时整片校园与湖面都有雨点水圈
+const SPLASH_FIXED_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uSizeScale;
+  uniform float uLift;
+
+  attribute vec3 aCenter;
+  attribute vec3 aPhase;
+  attribute vec2 aCorner;
+  attribute float aWater;
+
+  varying vec2 vCorner;
+  varying float vLife;
+  varying float vFade;
+  varying float vDist;
+  varying float vWater;
+
+  void main() {
+    float rate = 1.5 + 1.7 * aPhase.y;
+    float life = fract(uTime * rate + aPhase.x * 9.0);
+    vLife = life;
+    float size = mix(0.07, 0.27, life) * (0.65 + 0.7 * aPhase.z) * uSizeScale * mix(1.0, 1.32, aWater);
+    vec3 world = aCenter + vec3(aCorner.x, 0.0, aCorner.y) * size;
+    world.y += uLift;
+    vFade = 1.0;
     vCorner = aCorner;
     vWater = aWater;
     vec4 mv = viewMatrix * vec4(world, 1.0);
@@ -316,7 +355,7 @@ const SPLASH_FRAG = /* glsl */ `
 
   void main() {
     float r = length(vCorner);
-    float ring = smoothstep(0.55, 0.84, r) * (1.0 - smoothstep(0.88, 1.0, r));
+    float ring = smoothstep(0.48, 0.80, r) * (1.0 - smoothstep(0.86, 1.0, r));
     float core = (1.0 - smoothstep(0.0, 0.42, r)) * (1.0 - smoothstep(0.03, 0.22, vLife));
     float fade = 1.0 - smoothstep(0.45, 1.0, vLife);
     float fog = smoothstep(uFogNear, uFogFar, vDist);
@@ -372,8 +411,69 @@ export class Precipitation {
       mid: makePoly(stadiumPolygon(t)),
       apron: makePoly(stadiumPolygon(t, 4)),
     }));
+    // 固定覆盖全校的雨点层：俯瞰/拉远时两个湖面与校园地面都持续有水花
+    this.splashFar = this.buildFixedSplash();
+    this.group.add(this.splashFar.mesh);
     this.campusGroundY = heightAt(this.campus.x, this.campus.z);
     this.applyKind();
+  }
+
+  buildFixedSplash() {
+    const count = 30000;
+    const rnd = rng(447799);
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
+    geo.setAttribute('aCorner', new THREE.Float32BufferAttribute([-1, -1, 1, -1, -1, 1, 1, 1], 2));
+    geo.setIndex([0, 1, 2, 2, 1, 3]);
+    const centers = new Float32Array(count * 3);
+    const phases = new Float32Array(count * 3);
+    const waters = new Float32Array(count);
+    const b = this._campusPoly;
+    let n = 0, guard = 0;
+    while (n < count && guard < count * 8) {
+      const x = b.minX + rnd() * (b.maxX - b.minX);
+      const z = b.minZ + rnd() * (b.maxZ - b.minZ);
+      guard++;
+      if (!polyHit(b, x, z)) continue;
+      centers[n * 3] = x;
+      centers[n * 3 + 1] = this.surfaceAt(x, z);
+      centers[n * 3 + 2] = z;
+      waters[n] = this._lastWater;
+      phases[n * 3] = rnd();
+      phases[n * 3 + 1] = rnd();
+      phases[n * 3 + 2] = rnd();
+      n++;
+    }
+    geo.setAttribute('aCenter', new THREE.InstancedBufferAttribute(centers, 3));
+    geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 3));
+    geo.setAttribute('aWater', new THREE.InstancedBufferAttribute(waters, 1));
+    geo.instanceCount = n;
+    const mat = new THREE.ShaderMaterial({
+      name: 'precip-splash-far',
+      vertexShader: SPLASH_FIXED_VERT,
+      fragmentShader: SPLASH_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uSizeScale: { value: 1 },
+        uLift: { value: 0 },
+        uColor: { value: new THREE.Color(0xf0f7ff) },
+        uOpacity: { value: 0.78 },
+        uFogFade: { value: 0.8 },
+        uFogColor: { value: new THREE.Color() },
+        uFogNear: { value: 1 },
+        uFogFar: { value: 1000 },
+      },
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'precip-splash-far';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 29;
+    mesh.visible = false;
+    return { mesh, mat, count: n, baseColor: new THREE.Color(0xf0f7ff) };
   }
 
   surfaceAt(x, z) {
@@ -551,8 +651,9 @@ export class Precipitation {
         uFocus: { value: new THREE.Vector2() },
         uHalf: { value: span * 0.5 },
         uSizeScale: { value: 1 },
-        uColor: { value: new THREE.Color(0xd7e6f2) },
-        uOpacity: { value: 0.55 },
+        uLift: { value: 0 },
+        uColor: { value: new THREE.Color(0xeef6ff) },
+        uOpacity: { value: 0.66 },
         uFogFade: { value: 0.8 },
         uFogColor: { value: new THREE.Color() },
         uFogNear: { value: 1 },
@@ -568,7 +669,7 @@ export class Precipitation {
     mesh.frustumCulled = false;
     mesh.renderOrder = 29;
     mesh.visible = false;
-    return { mesh, mat, count, span, seeds, centerAttr, waterAttr, baseColor: new THREE.Color(0xd7e6f2) };
+    return { mesh, mat, count, span, seeds, centerAttr, waterAttr, baseColor: new THREE.Color(0xeef6ff) };
   }
 
   applyKind() {
@@ -579,6 +680,7 @@ export class Precipitation {
       layer.mat.uniforms.uAmount.value = this.amount;
     }
     this.splash.mesh.visible = rain;
+    this.splashFar.mesh.visible = rain;
   }
 
   setWeather(kind, amount, night = 0) {
@@ -658,8 +760,12 @@ export class Precipitation {
       u.uAmount.value = this.amount;
       if (layer.rain) {
         u.uColor.value.copy(layer.baseColor).multiplyScalar(dayLight);
-        if (!layer.follow) {
-          u.uWidth.value = cfg.width * farWidth;
+        // 雨量同时影响数量、粗细与不透明度，拉满时明显更密
+        u.uOpacity.value = Math.min(1, cfg.opacity * (0.82 + 0.26 * this.amount));
+        if (layer.follow) {
+          u.uWidth.value = cfg.width * (0.85 + 0.25 * this.amount);
+        } else {
+          u.uWidth.value = cfg.width * farWidth * (0.88 + 0.18 * this.amount);
           u.uLen.value.set(cfg.len[0] * farLen, cfg.len[1] * farLen);
         }
       } else {
@@ -674,12 +780,12 @@ export class Precipitation {
       }
     }
 
-    // 雨天近地雨点涟漪（镜头太远或下雪时隐藏）
+    // 雨天雨点水花：近景用跟随焦点的动态层（密），中远景用固定覆盖全校的静态层（含两个湖面），交叉淡入淡出
     const splash = this.splash;
-    const splashOn = this.kind === 3 && camD < 420;
+    const nearFade = 1 - sstep(300, 430, camD);
+    const splashOn = this.kind === 3 && nearFade > 0.01;
     splash.mesh.visible = splashOn;
     if (splashOn) {
-      // 覆盖范围随镜头距离放大：近景 110m，中远景最多 250m，避免画面边缘成片没有雨点
       const S = Math.min(250, Math.max(110, camD * 0.62));
       const half = S * 0.5;
       const arr = splash.centerAttr.array, seeds = splash.seeds, waterArr = splash.waterAttr.array;
@@ -698,8 +804,28 @@ export class Precipitation {
       u.uTime.value = t;
       u.uFocus.value.set(fx, fz);
       u.uHalf.value = half;
-      u.uSizeScale.value = 1 + Math.max(0, camD - 110) / 320;
+      u.uSizeScale.value = Math.min(2.8, 1 + Math.max(0, camD - 110) / 260);
+      u.uLift.value = 0.03 + camD * 0.00015;
+      u.uOpacity.value = 0.66 * nearFade;
       u.uColor.value.copy(splash.baseColor).multiplyScalar(dayLight);
+      if (fog) {
+        u.uFogColor.value.copy(fog.color);
+        u.uFogNear.value = fog.near;
+        u.uFogFar.value = fog.far;
+      }
+    }
+    const sf = this.splashFar;
+    const farFade = sstep(240, 360, camD);
+    const sfOn = this.kind === 3 && farFade > 0.01;
+    sf.mesh.visible = sfOn;
+    if (sfOn) {
+      const u = sf.mat.uniforms;
+      u.uTime.value = t;
+      // 拉远时按比例放大水圈，并随距离抬高一点避免被地面深度遮住；俯瞰整片校园和湖面仍看得见
+      u.uSizeScale.value = Math.min(9, Math.max(1.3, camD / 85));
+      u.uLift.value = Math.max(0.03, camD * 0.00055);
+      u.uOpacity.value = 0.78 * farFade;
+      u.uColor.value.copy(sf.baseColor).multiplyScalar(dayLight);
       if (fog) {
         u.uFogColor.value.copy(fog.color);
         u.uFogNear.value = fog.near;
