@@ -25,6 +25,38 @@ const distPoly = (p, pts) => {
 };
 const WALLS = [[0xd6cfc2, 0.45], [0xcbc3b6, 0.85], [0xdcd5c8, 0.2], [0xc3bcb1, 0.65], [0xbfc5c6, 0.6]];
 const ROOFS = [0x8c8884, 0x9c5b4b, 0x7b8388, 0x8f8a80, 0xa46553];
+const BAY = 3.4, FLOOR = 3.1; // 立面贴图一格 = 一个开间宽 × 一层高（米）
+
+// 程序化立面：一个开间×一层，白底（被顶点色染色）+ 深色窗洞 + 窗台 + 楼层线
+function facadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = 'rgba(0,0,0,0.10)';
+  g.fillRect(0, 0, 256, 8); // 楼层线
+  g.fillStyle = 'rgba(0,0,0,0.05)';
+  g.fillRect(0, 0, 7, 256); g.fillRect(249, 0, 7, 256); // 分户墙缝
+  g.fillStyle = 'rgba(0,0,0,0.06)';
+  g.fillRect(0, 238, 256, 18); // 每层下缘板底阴影
+  // 窗洞
+  g.fillStyle = '#4a5662';
+  g.fillRect(56, 54, 144, 160);
+  g.fillStyle = '#66747f';
+  g.fillRect(64, 62, 128, 84); // 玻璃反光
+  g.fillStyle = '#3b454f';
+  g.fillRect(124, 54, 8, 160); // 中梃
+  g.fillRect(56, 140, 144, 7); // 横梃
+  g.fillStyle = '#e2e2e2';
+  g.fillRect(48, 214, 160, 14); // 窗台
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1 / BAY, 1 / FLOOR);
+  tex.anisotropy = 4;
+  return tex;
+}
 
 export function addContextBlocks(scene, wall, outskirts = { corridors: [] }) {
   const ring = campusRing(buildingData.meta.boundary_m);
@@ -56,17 +88,19 @@ export function addContextBlocks(scene, wall, outskirts = { corridors: [] }) {
     for (const p of pts) baseY = Math.min(baseY, heightAt(p[0], p[1]));
     baseY -= 0.8;
     const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-    const extrude = (depth, y) => {
+    // ExtrudeGeometry 侧墙 UV 以“米”为单位（任一水平轴, 1-高度），配合 repeat=1/开间、1/层高 自动对齐窗格
+    const extrude = (depth, y, dropUV = true) => {
       const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1, curveSegments: 1 });
       g.rotateX(-Math.PI / 2);
       g.translate(0, y, 0);
-      g.deleteAttribute('uv');
+      if (dropUV) g.deleteAttribute('uv');
       return g;
     };
     const wallColor = WALLS[Math.floor(r2 * WALLS.length)];
     const roofColor = b.kind === 'apartments' ? ROOFS[r2 < 0.55 ? 0 : 2] : b.kind === 'school' ? ROOFS[0] : ROOFS[Math.floor(r * ROOFS.length)];
-    const wg = extrude(h, baseY);
-    color.setHex(wallColor[0]);
+    const wg = extrude(h, baseY, false);
+    // 学校建筑略提亮偏米白，住宅按配色表；窗格贴图统一乘法染色
+    color.setHex(b.kind === 'school' ? 0xe0d9cc : wallColor[0]);
     const wc = new Float32Array(wg.attributes.position.count * 3);
     for (let i = 0; i < wc.length; i += 3) { wc[i] = color.r; wc[i + 1] = color.g; wc[i + 2] = color.b; }
     wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
@@ -80,15 +114,16 @@ export function addContextBlocks(scene, wall, outskirts = { corridors: [] }) {
   }
   const group = new THREE.Group();
   group.name = 'context-blocks';
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: facadeTexture(), vertexColors: true, roughness: 0.9, metalness: 0 });
+  const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
   if (walls.length) {
-    const mesh = new THREE.Mesh(mergeGeometries(walls), mat);
+    const mesh = new THREE.Mesh(mergeGeometries(walls), wallMat);
     mesh.name = 'context-blocks-walls'; mesh.castShadow = false; mesh.receiveShadow = true;
     mesh.userData.keepGeometry = true;
     group.add(mesh);
   }
   if (roofs.length) {
-    const mesh = new THREE.Mesh(mergeGeometries(roofs), mat);
+    const mesh = new THREE.Mesh(mergeGeometries(roofs), roofMat);
     mesh.name = 'context-blocks-roofs'; mesh.castShadow = false; mesh.receiveShadow = true;
     mesh.userData.keepGeometry = true;
     group.add(mesh);

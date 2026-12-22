@@ -193,10 +193,27 @@ function exteriorTrees(scene, landscape, outskirts) {
       }
     }
   }
-  for(let i=0;i<8000;i++) {
-    const x=rand()*2070-930,z=rand()*1980-990;
-    if (!free(x,z) || Math.sin(x*.02+z*.013)+Math.cos(z*.03) < rand()*1.6-1.15) continue;
-    trees.push([x,z,3.7+rand()*5.6]);
+  // 校外林地：先按低频噪声选成带的林斑中心，再围绕中心簇生 5–13 株（林缘小树多），不再全城均匀撒点
+  const groves=[];
+  for(let i=0;i<6500 && groves.length<250;i++) {
+    const x=rand()*2070-930, z=rand()*1980-990;
+    if (!free(x,z)) continue;
+    if (Math.sin(x*.012+z*.009)+Math.cos(z*.021) < -0.12) continue;
+    if (groves.some(([gx,gz])=>Math.hypot(gx-x,gz-z)<36)) continue;
+    groves.push([x,z]);
+    const count=5+Math.floor(rand()*9), spread=6+rand()*16;
+    for (let k=0;k<count;k++) {
+      const ang=rand()*6.283, rad=Math.sqrt(rand())*spread;
+      const tx=x+Math.cos(ang)*rad, tz=z+Math.sin(ang)*rad;
+      if (Math.abs(tx)>940||Math.abs(tz)>960 || !free(tx,tz)) continue;
+      trees.push([tx,tz, rad/spread>.65 ? 3.1+rand()*2.3 : 4.0+rand()*4.4]);
+    }
+  }
+  // 少量孤立树/灌木点缀，让林斑之间有过渡
+  for (let i=0;i<260;i++) {
+    const x=rand()*2070-930, z=rand()*1980-990;
+    if (!free(x,z)) continue;
+    trees.push([x,z,3.0+rand()*2.0]);
   }
   // Understorey is procedural, constrained by the surveyed lawn and exclusion masks.
   const green=landscape.greenery;
