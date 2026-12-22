@@ -3,8 +3,8 @@ import emblemUrl from '../assets/jjvu-emblem.png';
 import { getTreeLibrary } from './TreeLibrary.js';
 
 // 理想信念教育基地（C02）实景补建：按 2026-12 实拍照片
-// 1) 矫正 GLB 材质：铁锈红陶板（压暗、去橙）、暖白门廊、灰屋面；并在屋面上加一块干净平屋面盖板，
-//    遮掉 GLB 里多余的光伏阵列/蓝色设备箱（照片中屋面为素平屋面）。
+// 1) 矫正 GLB 材质：铁锈红陶板（压暗、去橙）、暖白门廊、灰屋面。GLB 屋面已是干净平屋面，
+//    原先那块 82.6×42.4m 的“干净平屋面盖板”尺寸写反且越出建筑两侧，已移除。
 // 2) 门前广场补建：花岗岩花池矮墙 + 深红褐波浪顶景墙（金色“理想信念教育基地”大字 + 校徽圆盘）
 //    + 造型罗汉松、红枫、灌木球、橙红花境、题字景石、庭院灯、花岗岩球形挡车石。
 // 全部挂在 C02 GLB 根节点下，沿用其局部坐标：+x 面向建筑时的右手侧，+z 朝建筑前方广场，y 向上。
@@ -58,13 +58,6 @@ export function tuneXinnianModel(root) {
       }
     }
   });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0xc0bdb4, roughness: 0.95, metalness: 0 });
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(82.6, 42.4), roofMat);
-  roof.rotation.x = -Math.PI / 2;
-  roof.position.set(0, 20.37, 20.2);
-  roof.receiveShadow = true;
-  roof.name = 'C02-clean-roof';
-  root.add(roof);
 }
 
 export function addXinnianPlaza(root) {
