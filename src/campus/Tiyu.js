@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { entranceLayout } from './SiteLayout.js';
 
-// 体育馆（U01）写实还原：依据校方 VR「体育馆」实景 + 卫星影像重建。
-// 实景构成：主馆（浅灰四坡顶、米黄石材幕墙框）＋ 朝广场的弧形蓝玻璃幕墙主入口
-// （三层石材网格、顶部枣红大挑檐带、深色钢雨棚、宽石台阶、红色馆名）
-// ＋ 北侧三层玻璃幕墙附属楼 ＋ 附属楼端部高耸钟楼（石材塔身、四面钟盘、平顶带天线）。
+// 体育馆（U01）写实还原：依据校方「镜湖对岸」实拍照片 + 卫星影像重建。
+// 实拍配色（2026-12 重新采色校正）：
+// 主馆/附楼/钟楼塔身 = 砖红陶土砖墙；临湖立面 = 浅蓝灰镜面玻璃幕墙 + 米黄石材框格；
+// 顶部挑檐带 = 深一档的砖红；檐口压顶/四坡屋面 = 白色；钟楼 = 砖红塔身 + 左侧竖向玻璃井道
+// + 青绿色方框白盘钟面（不是米黄石材塔身）。
 const H_WALL = 15; // 主馆墙高
 const ROOF_RISE = 5; // 四坡顶升起
 const H_ANNEX = 13; // 附属楼高
@@ -22,27 +23,28 @@ export class Tiyu {
 
     const mat = (o) => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, ...o });
     
-    // 米黄石材 / 浅米白线脚 / 蓝玻璃：实景为大块规整石材与镜面蓝玻璃，用干净纯色 + 光照
-    // （1m 周期灰泥贴图在大面米黄墙上会显斑点阵、在分段玻璃上会显竖条纹，均弃用）
-    this.wall = mat({ color: 0xd3c19f, roughness: 0.78, envMapIntensity: 0.42 }); // 米黄石材墙/框
-    this.wallLight = mat({ color: 0xe8dec7, roughness: 0.76, envMapIntensity: 0.45 });
-    this.trim = mat({ color: 0xf0eadb, roughness: 0.74, envMapIntensity: 0.5 }); // 浅米白石材线脚
+    // 实拍采色：塔身砖 #9b543d、背光砖带 #80462f、米黄框格 #d8ccb0、白檐 #e6e1d9、玻璃 #7f9db3
+    this.wall = mat({ color: 0xa6503a, roughness: 0.88, envMapIntensity: 0.32 }); // 砖红陶土砖墙（主馆/附楼/塔身）
+    this.wallLight = mat({ color: 0xd9cbae, roughness: 0.8, envMapIntensity: 0.42 }); // 米黄石材框格（壁柱/横带）
+    this.trim = mat({ color: 0xeeeae1, roughness: 0.74, envMapIntensity: 0.5 }); // 白色檐口/压顶线脚
     this.glass = new THREE.MeshStandardMaterial({
-      color: 0x3a82c6, roughness: 0.12, metalness: 0.62, envMapIntensity: 6.4, side: THREE.DoubleSide,
-    }); // 镜面蓝玻璃幕墙
+      color: 0x7f9fb5, roughness: 0.14, metalness: 0.55, envMapIntensity: 5.6, side: THREE.DoubleSide,
+    }); // 临湖浅蓝灰镜面玻璃幕墙
     this.glass.userData.surface = 'glass';
     this.darkGlass = new THREE.MeshStandardMaterial({
-      color: 0x30608c, roughness: 0.14, metalness: 0.6, envMapIntensity: 5.4, side: THREE.DoubleSide,
-    }); // 底层门窗/雨棚深蓝玻璃
+      color: 0x587b92, roughness: 0.16, metalness: 0.55, envMapIntensity: 4.8, side: THREE.DoubleSide,
+    }); // 底层门窗/雨棚深蓝灰玻璃
     this.darkGlass.userData.surface = 'glass';
-    this.roof = mat({ color: 0xb7b9b8, roughness: 0.9, envMapIntensity: 0.35 }); // 浅灰金属屋面（纯色）
+    this.roof = mat({ color: 0xdfe1dd, roughness: 0.88, envMapIntensity: 0.35 }); // 白色金属屋面
     this.base = mat({ color: 0xa9a7a1, roughness: 0.9, envMapIntensity: 0.35 }); // 灰花岗岩台基/台阶
-    this.crown = mat({ color: 0x9d3f33, roughness: 0.62, envMapIntensity: 0.5 }); // 枣红大挑檐带
+    this.crown = mat({ color: 0x8f4130, roughness: 0.72, envMapIntensity: 0.45 }); // 深一档砖红挑檐带/塔顶压顶
+    this.clockBezel = mat({ color: 0x2c8a84, roughness: 0.6, envMapIntensity: 0.5 }); // 钟面青绿色方框
+    this.clockFace = mat({ color: 0xf1f3ef, roughness: 0.6, envMapIntensity: 0.5 }); // 白色钟盘
     this.dark = mat({ color: 0x3a4246, roughness: 0.5, metalness: 0.4, envMapIntensity: 2.2 }); // 深灰钢架/窗梃
     this.frame = mat({ color: 0x47545c, roughness: 0.42, metalness: 0.45, envMapIntensity: 2.4 }); // 幕墙细梃
     // 入口玻璃门扇 + 不锈钢长拉手
     this.doorGlass = new THREE.MeshStandardMaterial({
-      color: 0x5b9fd4, roughness: 0.1, metalness: 0.6, envMapIntensity: 6.4, side: THREE.DoubleSide,
+      color: 0x8fb1c6, roughness: 0.1, metalness: 0.55, envMapIntensity: 5.8, side: THREE.DoubleSide,
     });
     this.doorGlass.userData.surface = 'glass';
     this.chrome = mat({ color: 0xc8ced2, roughness: 0.25, metalness: 0.85, envMapIntensity: 3.2 });
@@ -187,11 +189,11 @@ export class Tiyu {
       const [px, pz] = at(t, .93 - inset(t));
       this.box(0.1, H_WALL - 1.5, 0.16, this.frame, px, 0.5 + (H_WALL - 1.5) / 2, pz, rot);
     }
-    // 米黄石材壁柱：7 根把弧幕墙分成 6 大间
+    // 米黄石材壁柱：7 根把弧幕墙分成 6 大间（实拍为米黄框格套浅蓝灰玻璃）
     for (let k = 0; k <= 6; k++) {
       const t = k / 6;
       const [px, pz] = at(t, .84 - inset(t));
-      this.box(0.72, H_WALL - 1.4, 0.74, this.wall, px, 0.5 + (H_WALL - 1.4) / 2, pz, rot);
+      this.box(0.72, H_WALL - 1.4, 0.74, this.wallLight, px, 0.5 + (H_WALL - 1.4) / 2, pz, rot);
     }
     // 米黄石材横带（三层大格）+ 细横梃
     for (const y of [5.3, 9.9]) {
@@ -234,12 +236,12 @@ export class Tiyu {
         this.box(0.055, 1.05, 0.065, this.chrome, hx, doorY0 + 1.15, hz, rot);
       }
     }
-    // 立面顶部石材横带 + 两端砖墩
+    // 立面顶部砖红横带 + 两端砖墩（实拍为整条砖红陶土砖带，非米黄石材）
     const [tx, tz] = at(0.5, -1.2);
-    this.box(len + 1.2, 1.6, 2.6, this.wallLight, tx, 0.5 + H_WALL - 0.3, tz, rot);
+    this.box(len + 1.2, 1.6, 2.6, this.crown, tx, 0.5 + H_WALL - 0.3, tz, rot);
     for (const t of [0, 1]) {
       const [px, pz] = at(t, -0.6);
-      this.box(3.2, H_WALL, 2.4, this.wallLight, px, 0.5 + H_WALL / 2, pz, rot);
+      this.box(3.2, H_WALL, 2.4, this.crown, px, 0.5 + H_WALL / 2, pz, rot);
     }
 
     // 4.4m 平台 + 八块实心踏步，末级与 0.22m 铺装齐平。
@@ -260,10 +262,10 @@ export class Tiyu {
       const [x,z]=at(.11+.78*i/12,canopyD/2+1.2);
       this.box(.15,.31,canopyD,this.dark,x,6.35,z,rot);
     }
-    // 顶部枣红大挑檐带 + 米黄石材格栅肋 + 浅色压顶（临湖可见）
+    // 顶部砖红挑檐带 + 砖红格栅肋 + 白色压顶（临湖可见；实拍顶部为砖红带 + 白檐口）
     for (let i = 0; i <= 16; i++) {
       const [x, z] = at(i / 16, .85);
-      this.box(.18, 1.1, 2.5, this.wallLight, x, 17.66, z, rot);
+      this.box(.18, 1.1, 2.5, this.crown, x, 17.66, z, rot);
     }
     for (const [y, h, d, m] of [[16.35, 1.45, 2.7, this.crown], [18.34, .28, 2.9, this.trim]]) {
       const [x, z] = at(.5, .85);
@@ -355,25 +357,31 @@ export class Tiyu {
     }
   }
 
-  // 钟楼：方形塔身 + 四面钟盘 + 平顶压顶 + 天线 + 竖向窗带
+  // 钟楼（实拍校正）：砖红陶土砖塔身 + 左侧竖向玻璃井道 + 四面青绿方框白盘钟面 + 砖红压顶 + 天线
   buildTower() {
     const cx = 42.7;
     const cz = -53.1;
     const w = TOWER_W;
     this.box(w + 1.4, 0.5, w + 1.4, this.base, cx, 0.25, cz);
     this.box(w, TOWER_H, w, this.wall, cx, 0.5 + TOWER_H / 2, cz);
-    // 顶部压顶
-    this.box(w + 0.7, 0.5, w + 0.7, this.trim, cx, 0.5 + TOWER_H + 0.25, cz);
-    this.box(w - 0.6, 0.3, w - 0.6, this.roof, cx, 0.5 + TOWER_H + 0.6, cz);
+    // 塔顶：深一档砖红压顶 + 内凹浅色屋面
+    this.box(w + 0.7, 0.55, w + 0.7, this.crown, cx, 0.5 + TOWER_H + 0.275, cz);
+    this.box(w - 0.5, 0.3, w - 0.5, this.roof, cx, 0.5 + TOWER_H + 0.7, cz);
     // 天线
-    this.box(0.16, 2.6, 0.16, this.dark, cx - 1.2, 0.5 + TOWER_H + 1.9, cz - 1.2);
-    this.box(0.16, 2.0, 0.16, this.dark, cx + 1.2, 0.5 + TOWER_H + 1.6, cz + 1.2);
-    // 竖向窗带（西立面）
-    this.box(0.2, 15, 1.1, this.glass, cx - w / 2 - 0.05, 0.5 + 9.5, cz);
-    for (const y of [5.5, 9.5, 13.5]) {
-      this.box(0.26, 0.25, 1.3, this.trim, cx - w / 2 - 0.08, y, cz);
+    this.box(0.16, 2.6, 0.16, this.dark, cx - 1.2, 0.5 + TOWER_H + 2.0, cz - 1.2);
+    this.box(0.16, 2.0, 0.16, this.dark, cx + 1.2, 0.5 + TOWER_H + 1.7, cz + 1.2);
+    // 竖向玻璃井道（实拍：贴在塔身左侧，从地面到钟面下方约 23m，浅蓝灰玻璃 + 深灰分格）
+    const GH = 22.8, gy = 0.5 + GH / 2;
+    this.box(0.26, GH, w - 0.5, this.glass, cx - w / 2 - 0.1, gy, cz);
+    this.box(1.9, GH, 0.26, this.glass, cx - w / 2 + 0.98, gy, cz - w / 2 - 0.1);
+    for (let k = 1; k <= 4; k++) {
+      const y = 0.5 + k * GH / 5;
+      this.box(0.3, 0.16, w - 0.42, this.frame, cx - w / 2 - 0.11, y, cz);
+      this.box(1.96, 0.16, 0.3, this.frame, cx - w / 2 + 0.98, y, cz - w / 2 - 0.11);
     }
-    // 四面钟盘
+    this.box(0.3, GH, 0.16, this.frame, cx - w / 2 - 0.11, gy, cz);
+    this.box(0.16, GH, 0.3, this.frame, cx - w / 2 + 0.98, gy, cz - w / 2 - 0.11);
+    // 四面钟盘：青绿色方框 + 白色圆盘 + 深灰圈/刻度/指针
     const cy = 0.5 + TOWER_H - 4.6;
     const faces = [
       [0, 0, -1],
@@ -385,13 +393,24 @@ export class Tiyu {
       const px = cx + fx * (w / 2 + 0.06);
       const pz = cz + fz * (w / 2 + 0.06);
       const rotY = Math.atan2(fx, fz);
-      this.box(3.0, 3.0, 0.16, this.trim, px, cy, pz, rotY);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.07, 8, 40), this.dark);
-      ring.position.set(px + fx * 0.1, cy, pz + fz * 0.1);
+      this.box(3.0, 3.0, 0.16, this.clockBezel, px, cy, pz, rotY);
+      const dial = new THREE.Mesh(new THREE.CircleGeometry(1.12, 40), this.clockFace);
+      dial.position.set(px + fx * 0.11, cy, pz + fz * 0.11);
+      dial.rotation.y = rotY;
+      this.add(dial);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.075, 8, 40), this.dark);
+      ring.position.set(px + fx * 0.12, cy, pz + fz * 0.12);
       ring.rotation.y = rotY;
       this.add(ring);
-      this.box(0.12, 0.95, 0.06, this.dark, px + fx * 0.12, cy + 0.42, pz + fz * 0.12, rotY);
-      this.box(0.7, 0.1, 0.06, this.dark, px + fx * 0.12, cy, pz + fz * 0.12, rotY);
+      // 12/3/6/9 点主刻度（钟面局部平面内的右/上方向）
+      const rx = Math.cos(rotY), rz = -Math.sin(rotY);
+      for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+        this.box(0.11, 0.2, 0.05, this.dark,
+          px + fx * 0.125 + rx * Math.sin(a) * 0.82, cy + Math.cos(a) * 0.82,
+          pz + fz * 0.125 + rz * Math.sin(a) * 0.82, rotY);
+      }
+      this.box(0.1, 0.74, 0.06, this.dark, px + fx * 0.13, cy + 0.26, pz + fz * 0.13, rotY); // 分针
+      this.box(0.52, 0.1, 0.06, this.dark, px + fx * 0.13 + rx * 0.2, cy, pz + fz * 0.13 + rz * 0.2, rotY); // 时针
     }
   }
 }
