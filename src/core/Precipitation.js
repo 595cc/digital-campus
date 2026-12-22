@@ -21,12 +21,12 @@ const PRESETS = {
   },
   snowNear: {
     type: 'snow', count: 40000, size: [220, 110, 220], follow: true, lowDepth: 8,
-    speed: [2.0, 3.8], flake: [0.06, 0.28], sway: 1.2, opacity: 0.95, maxPoint: 30,
+    speed: [2.0, 3.8], flake: [0.06, 0.28], sway: 1.2, opacity: 0.95, maxPoint: 24,
     color: 0xf4f9ff, edge: 0.1, bottom: [1.0, 10.0], camFade: [0.9, 3.4], fogFade: 0.88,
   },
   snowFar: {
-    type: 'snow', count: 32000, size: [1600, 200, 1600], follow: false, lowDepth: 12,
-    speed: [3.0, 5.2], flake: [1.1, 2.3], sway: 0.8, opacity: 0.95, maxPoint: 42,
+    type: 'snow', count: 36000, size: [1600, 200, 1600], follow: false, lowDepth: 12,
+    speed: [3.0, 5.2], flake: [1.25, 2.45], sway: 0.8, opacity: 0.9, maxPoint: 11,
     color: 0xeef5fc, edge: 0.1, bottom: [2, 18], camFade: [25, 80], fogFade: 0.45,
   },
   snowDust: {
@@ -226,18 +226,19 @@ const SNOW_FRAG = /* glsl */ `
 
   void main() {
     vec2 p = gl_PointCoord - 0.5;
-    float r0 = length(p) * 2.0;
-    float ang = atan(p.y, p.x);
-    // 不规则的六瓣/絮状轮廓，每片雪花形状种子不同
-    float wob = 1.0 + 0.14 * sin(ang * 6.0 + vPhase * 3.1)
-              + 0.08 * sin(ang * 3.0 - vPhase * 1.7 + vShape * 6.283)
-              + 0.05 * sin(ang * 11.0 + vShape * 9.0);
-    float r = r0 / wob;
-    float body = smoothstep(1.0, 0.6, r);              // 相对实的雪芯
-    float halo = (1.0 - smoothstep(0.25, 1.0, r)) * 0.3; // 薄软晕
-    float core = smoothstep(0.55, 0.0, r0) * 0.4;
+    // 雪片：不规则软絮团（非放射花瓣）。随机旋转、压扁，叠一小块粘连，边缘低频起伏
+    float cs = cos(vPhase), sn = sin(vPhase);
+    p = mat2(cs, -sn, sn, cs) * p;
+    p.x /= (0.86 + 0.14 * sin(vShape * 23.0));
+    p.y /= (0.74 + 0.2 * sin(vShape * 31.0 + 1.7));
+    vec2 warp = vec2(sin(p.y * 5.2 + vPhase), cos(p.x * 4.6 - vPhase * 1.3)) * 0.1;
+    float r = length(p + warp) * 2.0;
+    float body = smoothstep(1.0, 0.28, r);                     // 柔边主体
+    float lobe = smoothstep(0.66, 0.0, length(p - vec2(0.26, 0.2)) * 2.0) * 0.34; // 小块粘连
+    float halo = (1.0 - smoothstep(0.2, 1.0, r)) * 0.2;        // 薄软边
+    float core = smoothstep(0.45, 0.0, r) * 0.32;              // 微亮芯
     float fog = smoothstep(uFogNear, uFogFar, vDist);
-    float a = vAlpha * uOpacity * min(1.0, body * 0.78 + halo + core) * (1.0 - fog * uFogFade);
+    float a = vAlpha * uOpacity * min(1.0, body * 0.78 + lobe + halo + core) * (1.0 - fog * uFogFade);
     if (a < 0.004) discard;
     vec3 col = mix(uColor * (0.82 + 0.18 * vGrain), uFogColor, fog);
     gl_FragColor = vec4(col, a);
@@ -575,7 +576,8 @@ export class Precipitation {
     const dayLight = 1 - 0.42 * night;
     // 镜头拉远后远景层按距离同步放大尺寸 + 加速运动时间尺度，保证俯瞰时既不看不见也不显得慢
     const camD = camera.position.distanceTo(target);
-    const farScale = 1 + Math.max(0, camD - 250) / 450;
+    // 远景雪片尺寸只按距离的平方根微调（拉远时屏幕上会自然变小一半左右，而不是越拉越大）
+    const farScale = Math.min(2.2, Math.pow(Math.max(1, camD / 680), 0.5));
     const farTime = Math.min(4.5, 1 + Math.max(0, camD - 250) / 380);
     const farWidth = Math.min(2.8, 1 + Math.max(0, camD - 250) / 650);
     const farLen = Math.min(2.2, 1 + Math.max(0, camD - 250) / 850);
@@ -610,7 +612,7 @@ export class Precipitation {
       } else {
         u.uColor.value.copy(layer.baseColor).multiplyScalar(0.98 - 0.3 * night);
         u.uPointScale.value = pointScale;
-        u.uSizeBoost.value = layer.follow ? 1 : farScale * 0.9;
+        u.uSizeBoost.value = layer.follow ? 1 : farScale;
       }
       if (fog) {
         u.uFogColor.value.copy(fog.color);
