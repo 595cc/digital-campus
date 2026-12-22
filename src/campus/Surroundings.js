@@ -233,8 +233,11 @@ function exteriorTrees(scene, landscape, outskirts) {
   // 背景树/灌木改用与校内同一套真实感树木库的轻量变体（木质部 + 叶簇卡片），不再用圆球。
   const lib=getTreeLibrary();
   const pose=new THREE.Object3D(),color=new THREE.Color();
+  // 校外背景林带只做远景轮廓：手机/平板端按均匀间隔保留约六成，保住天际线但显著减轻顶点压力。
+  const coarse=matchMedia('(pointer:coarse)').matches;
+  const thin=list=>coarse?list.filter((_,i)=>i%5<3):list;
   for (const chunk of groups.values()) {
-    const shrubItems=chunk.filter(t=>t[2]<2), treeItems=chunk.filter(t=>t[2]>=2);
+    const shrubItems=thin(chunk.filter(t=>t[2]<2)), treeItems=thin(chunk.filter(t=>t[2]>=2));
     if(treeItems.length){
       for(const [species,filter] of [['camphor',t=>t._s!==1],['cedar',t=>t._s===1]]){
         // 先按随机序列定树种标记，保证每个 chunk 的划分稳定

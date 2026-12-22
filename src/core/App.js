@@ -31,8 +31,11 @@ export class App {
     this.canvas=canvas;
     this.places=makePlaces(buildings.buildings);
     this.byId=new Map(this.places.map(p=>[p.id,p]));
+    this.coarse=matchMedia('(pointer: coarse)').matches;
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.4:1.8));
+    this._quality=1;
+    this.pixelRatio=0;
+    this._applyPixelRatio();
     this.renderer.setSize(innerWidth,innerHeight);
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
     Object.assign(this.renderer.shadowMap,{enabled:true,type:THREE.PCFShadowMap,autoUpdate:false,needsUpdate:true});
@@ -76,6 +79,7 @@ export class App {
     this.bindPicking();
     window.__heightAt=heightAt;
     window.addEventListener('resize',()=>this.resize());
+    window.addEventListener('orientationchange',()=>setTimeout(()=>this.resize(),140));
     canvas.addEventListener('webglcontextrestored',()=>{this.renderer.shadowMap.needsUpdate=true;this.invalidate();});
     this.blenderModelPromise=this.loadBlenderC02();
     this.gate.onReady=this.invalidate;
@@ -97,8 +101,18 @@ export class App {
       return null;
     } finally {
       this.renderer.shadowMap.needsUpdate=true;
+      this.lakes?.invalidateReflections();
       this.invalidate();
     }
+  }
+  _applyPixelRatio() {
+    const cap=this.coarse?1.4:1.8;
+    const ratio=Math.max(.8,Math.min(devicePixelRatio,cap)*this._quality);
+    if(Math.abs(ratio-this.pixelRatio)<.01) return;
+    this.pixelRatio=ratio;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(innerWidth,innerHeight);
+    this.lakes?.invalidateReflections();
   }
   bindPicking() {
     const c=this.canvas;
@@ -177,6 +191,19 @@ export class App {
     if(this.frame)return;
     this.frame=requestAnimationFrame(()=>{
       this.frame=0;
+      const now=performance.now();
+      const dt=now-(this._lastFrame||0);
+      this._lastFrame=now;
+      if(this.coarse&&this.ready&&dt>0&&dt<220){
+        // 移动端自适应：连续掉帧时逐级降低渲染分辨率，优先保住镜头操控的跟手度。
+        this._frameAvg=this._frameAvg?this._frameAvg*.88+dt*.12:dt;
+        this._slowFrames=dt>25?(this._slowFrames||0)+1:0;
+        if(this._slowFrames>=45&&this._frameAvg>25&&this._quality>.74){
+          this._quality=Math.max(.74,this._quality*.87);
+          this._applyPixelRatio();
+          this._slowFrames=0;this._frameAvg=0;
+        }
+      }else if(dt>=220){this._slowFrames=0;}
       this.orbit.update();
       const target=this.orbit.controls.target;
       this.day.update(this.camera,target);
@@ -193,9 +220,11 @@ export class App {
     });
   }
   resize() {
+    this._applyPixelRatio();
     this.camera.aspect=innerWidth/innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth,innerHeight);
+    this.lakes?.invalidateReflections();
     if(this.ui.current)this.orbit.preset(this.ui.current,false);
     if (this.active && !document.querySelector("#route").hidden) this.ui.route();
     else if (this.active && this.camera.view?.enabled) this.ui.frameDetails();

@@ -51,7 +51,11 @@ const shader = {
 
 export class Lakes {
   constructor(app) {
+    this.app=app;
     this.items=[];
+    this.coarse=matchMedia('(pointer:coarse)').matches;
+    this._pose=null;
+    this._frame=0;
     if (!app.renderer.extensions.has('EXT_color_buffer_float')) return;
     const ming=app.campus.lakeLayout;
     const configs=[
@@ -66,23 +70,47 @@ export class Lakes {
       center.divideScalar(points.length);
       center.y=y;
       const shape=new THREE.Shape(points.map(([x,z])=>new THREE.Vector2(x-center.x,center.z-z)));
-      const width=matchMedia('(pointer:coarse)').matches ? 512 : 840;
+      const width=this.coarse ? 448 : 840;
       const near=new Reflector(new THREE.ShapeGeometry(shape),{
         textureWidth:width,textureHeight:width,clipBias:.00008,multisample:0,shader
       });
+      const item={far,near,center,dirty:true,force:true,lastReflect:-99};
+      // 反射相机只在镜头/光影真正变化时重绘：雨雪常驻渲染或静止镜头下直接复用反射贴图，
+      // 移动端动态拖拽时降到隔帧更新，避免湖畔近景每帧整场景渲染两遍。
+      const reflect=near.onBeforeRender;
+      near.onBeforeRender=(renderer,scene,camera)=>{
+        if(!item.dirty) return;
+        if(!item.force && this.coarse && this.app.precip?.active && this._frame-item.lastReflect<2) return;
+        item.dirty=false;item.force=false;item.lastReflect=this._frame;
+        reflect.call(near,renderer,scene,camera);
+      };
       near.material.uniforms.night=app.day.night;
       near.position.copy(center);
       near.rotation.x=-Math.PI/2;
       near.visible=false;
       near.name=name+'-reflection';
       app.scene.add(near);
-      this.items.push({far,near,center});
+      this.items.push(item);
     }
   }
+  invalidateReflections() {
+    for(const item of this.items){item.dirty=true;item.force=true;}
+  }
   update(camera) {
-    for(const {near,far,center} of this.items) {
-      near.visible=camera.position.y<85 && camera.position.distanceTo(center)<155;
-      far.visible=!near.visible;
+    this._frame++;
+    const m=camera.matrixWorld.elements, p=camera.projectionMatrix.elements;
+    const pose=[...m,...p];
+    const prev=this._pose;
+    let moved=!prev;
+    if(prev)for(let i=0;i<pose.length;i++)if(Math.abs(pose[i]-prev[i])>1e-4){moved=true;break;}
+    this._pose=pose;
+    for(const item of this.items) {
+      const {near,far,center}=item;
+      const showNear=camera.position.y<85 && camera.position.distanceTo(center)<155;
+      if(moved)item.dirty=true;
+      if(showNear&&!near.visible){item.dirty=true;item.force=true;}
+      near.visible=showNear;
+      far.visible=!showNear;
     }
   }
 }

@@ -37,9 +37,17 @@ export class Labels {
   update(camera, target, active) {
     if(!this.visible)return;
     const w=innerWidth,h=innerHeight, small=w<=835&&h>590, overview=camera.position.distanceTo(target);
+    const panels=[...document.querySelectorAll('.info:not([hidden]),#sun-panel:not([hidden]),#presets,.tools,#light:not([hidden]),#results:not([hidden])')].map(el=>el.getBoundingClientRect());
+    const panelSig=panels.map(r=>Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.right)+','+Math.round(r.bottom)).join(';');
+    const m=camera.matrixWorld.elements, p=camera.projectionMatrix.elements;
+    const pose=[w,h,p[0],p[5],p[8],p[9],m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10],m[12],m[13],m[14],target.x,target.y,target.z];
+    const prev=this._pose;
+    // 镜头、视口、详情卡与环境面板都没变时（例如雨雪常驻渲染），跳过全部投影、排序与 DOM 写入。
+    if(this._rendered && active===this._active && panelSig===this._panelSig
+      && prev && pose.every((v,i)=>Math.abs(v-prev[i])<1e-4)) return;
+    this._pose=pose;this._active=active;this._panelSig=panelSig;this._rendered=true;
     const taken=[], seen=new Set(), candidates=[];
     const limit=small?6:Math.min(12,Math.floor(w/122));
-    const panels=[...document.querySelectorAll('.info:not([hidden]),#sun-panel:not([hidden]),#presets,.tools,#light:not([hidden])')].map(el=>el.getBoundingClientRect());
     for(const item of this.items) {
       const {anchor,p,projected:v,button}=item;
       const dist=camera.position.distanceTo(anchor);

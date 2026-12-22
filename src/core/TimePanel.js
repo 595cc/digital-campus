@@ -96,6 +96,7 @@ export function setupTime(app){
     const snow=kind===4?amount:0;
     seasonCtrl.apply(season,snow,day.night.value);
     app.precip.setWeather(kind,amount,day.night.value);
+    app.lakes?.invalidateReflections();
     app.invalidate();
   }
   function stop(){live=false;clearTimeout(timer);}

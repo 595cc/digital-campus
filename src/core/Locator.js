@@ -13,6 +13,10 @@ export class Locator {
     document.querySelector('.locator').onclick=()=>{
       this.panel.hidden=false;
       this.draw(this.map,true);
+      this._bigShown=true;
+      this._bigActive=app.active?.id??'';
+      this._bigRoute=app.guide.result;
+      this._bigSize=this.map.clientWidth+'x'+this.map.clientHeight;
     };
     el('map-close').onclick=()=>this.close();
     this.map.onclick=e=>{
@@ -29,10 +33,25 @@ export class Locator {
       else app.orbit.fly([x,200,z+138,x,0,z]);
     };
   }
-  close() {this.panel.hidden=true;}
+  close() {this.panel.hidden=true;this._bigShown=false;}
   update() {
-    if(this.mini.offsetWidth)this.draw(this.mini,false);
-    if(!this.panel.hidden)this.draw(this.map,true);
+    const app=this.app, ctrl=app.orbit.controls, t=ctrl.target, route=app.guide.result;
+    const active=app.active?.id??'';
+    // 小地图只在目标/朝向/选中/路线真正变化时重绘，雨雪常驻渲染时不再每帧重画整张 2D 地图。
+    const miniKey=t.x.toFixed(1)+','+t.z.toFixed(1)+','+Math.round(ctrl.getAzimuthalAngle()*1000)+','+active;
+    if(!this._miniDrawn || miniKey!==this._miniKey){
+      if(this.mini.offsetWidth){
+        this.draw(this.mini,false);
+        this._miniDrawn=true;this._miniKey=miniKey;
+      }
+    }
+    if(!this.panel.hidden){
+      const size=this.map.clientWidth+'x'+this.map.clientHeight;
+      if(!this._bigShown || this._bigActive!==active || this._bigRoute!==route || this._bigSize!==size){
+        this.draw(this.map,true);
+        this._bigShown=true;this._bigActive=active;this._bigRoute=route;this._bigSize=size;
+      }
+    }
   }
   draw(canvas,big) {
     if(big){

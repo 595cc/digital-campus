@@ -197,12 +197,23 @@ export class Interface {
   update() {
     const {camera,orbit}=this.app;
     const t=orbit.controls.target;
-    const angle=orbit.controls.getAzimuthalAngle()*180/Math.PI;
-    byId('needle').style.transform='rotate('+angle+'deg)';
+    const angle=(orbit.controls.getAzimuthalAngle()*180/Math.PI).toFixed(2);
+    if(angle!==this._needleAngle){
+      byId('needle').style.transform='rotate('+angle+'deg)';
+      this._needleAngle=angle;
+    }
     const px=innerHeight/(2*Math.tan(camera.fov*Math.PI/360)*t.distanceTo(camera.position));
     const metres=[1,2,5,10,20,50,100,200,500,1000].find(v=>v*px>=46)??1000;
-    byId('scale').style.width=metres*px+'px';
-    byId('scale').textContent=metres+' m';
+    const width=metres*px;
+    if(Math.abs(width-(this._scaleWidth??-1))>.05){
+      byId('scale').style.width=width+'px';
+      this._scaleWidth=width;
+    }
+    const label=metres+' m';
+    if(label!==this._scaleLabel){
+      byId('scale').textContent=label;
+      this._scaleLabel=label;
+    }
     this.locator.update();
   }
 }

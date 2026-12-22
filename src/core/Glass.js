@@ -24,12 +24,14 @@ export function installGlass(){
   svg.style.cssText='position:fixed;width:0;height:0;pointer-events:none';
   svg.setAttribute('aria-hidden','true');svg.append(defs);document.body.append(svg);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  // 触屏设备跳过昂贵的 SVG 位移折射层，只保留普通磨砂玻璃，减少雨雪连续渲染时的合成开销。
+  const coarse=matchMedia('(pointer:coarse)').matches;
   document.querySelectorAll('.pane').forEach((pane,index)=>{
-    if(!reduced.matches)pane.addEventListener('pointermove',e=>{
+    if(!reduced.matches&&!coarse)pane.addEventListener('pointermove',e=>{
       const box=pane.getBoundingClientRect();
       pane.style.setProperty('--shine',((e.clientX-box.left)/box.width*100)+'%');
     });
-    if(!CSS.supports('backdrop-filter','url(#lens)')||!navigator.userAgent.includes('Chrom'))return;
+    if(coarse||!CSS.supports('backdrop-filter','url(#lens)')||!navigator.userAgent.includes('Chrom'))return;
     const filter=svgNode('filter'),map=svgNode('feImage'),bend=svgNode('feDisplacementMap');
     filter.id='glass-'+index;
     filter.setAttribute('color-interpolation-filters','sRGB');
