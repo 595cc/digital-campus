@@ -9,12 +9,18 @@ import { campusRing, getWallPath } from './WallPath.js';
 import { gateKeepOut } from './CampusGates.js';
 import { addOutskirts, sliceByStation } from './Outskirts.js';
 import { addWallBelt, addStreetTrees } from './Belt.js';
+import groundSatelliteUrl from '../assets/ground-satellite.jpg';
 
 function randomSequence(seed) {
   return () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296);
 }
 const roadWidth = {primary:14, secondary:16, tertiary:12, service:5, residential:7};
 const extent = 1300;
+// 实拍卫星底图：tools/mark/satellite.png（2816px）与世界的配准来自 _ref/campus-mark.json
+// px = wx / mpp + track_center[0], py = wz / mpp + track_center[1]
+const SAT = { mpp: 0.5189588587438995, cx: 852, cz: 1512, px: 2816 };
+const SAT_X0 = (0 - SAT.cx) * SAT.mpp, SAT_Z0 = (0 - SAT.cz) * SAT.mpp;
+const SAT_SIZE = SAT.px * SAT.mpp;
 // masks：被真实道路几何替换掉的底图路段 { index, s0, s1 }，平涂时跳过，避免和路面重影
 function ctxRoadPieces(masks = []) {
   const byRoad = new Map();
@@ -123,6 +129,50 @@ function regionalMap(masks = []) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace=THREE.SRGBColorSpace;
   tex.anisotropy=4;
+  // 中心约 1460m 见方的校外地面直接铺实拍卫星影像（覆盖掉下方程序化田块与平涂道路，只在校外露出来），
+  // 四边做羽化过渡；更远的远景仍由上面的程序化田野/道路兜底。
+  const img = new Image();
+  img.onload = () => {
+    const size = Math.round(SAT_SIZE);
+    const tmp = document.createElement('canvas');
+    tmp.width = tmp.height = size;
+    const t = tmp.getContext('2d');
+    t.drawImage(img, 0, 0, size, size);
+    const f = Math.round(size * 0.075);
+    // 四边用 destination-out 渐隐：边缘 alpha→0，内部保持不透明
+    t.globalCompositeOperation = 'destination-out';
+    for (const [x0,y0,x1,y1,rx,ry,rw,rh] of [
+      [0,0,f,0,0,0,f,size], [size,0,size-f,0,size-f,0,f,size],
+      [0,0,0,f,0,0,size,f], [0,size,0,size-f,0,size-f,size,f],
+    ]) {
+      const g = t.createLinearGradient(x0,y0,x1,y1);
+      g.addColorStop(0,'rgba(0,0,0,1)'); g.addColorStop(1,'rgba(0,0,0,0)');
+      t.fillStyle = g; t.fillRect(rx,ry,rw,rh);
+    }
+    // 实拍图约 1.1m/px，贴墙近看会糊：围墙内及墙外 18m 内完全露出下方干净的程序化草地，
+// 18→95m 之间用多档羽化把卫星图逐渐接进来（近处是草地绿，远处过渡到实拍影像）。
+    const ring = campusRing(buildingData.meta.boundary_m);
+    const sc = size / SAT_SIZE;
+    const eraseBand = (to, alpha, blur) => {
+      t.globalCompositeOperation = 'destination-out';
+      t.save();
+      t.filter = `blur(${blur}px)`;
+      t.globalAlpha = alpha;
+      t.fillStyle = '#000'; t.strokeStyle = '#000'; t.lineJoin = 'round';
+      t.lineWidth = 2 * to * sc; // 填充校园 + 向外描边 to 米
+      t.beginPath();
+      ring.forEach(([x,z],i) => { const px = (x - SAT_X0) * sc, pz = (z - SAT_Z0) * sc; i ? t.lineTo(px,pz) : t.moveTo(px,pz); });
+      t.closePath(); t.fill(); t.stroke();
+      t.restore();
+    };
+    eraseBand(18, 1, 8);
+    eraseBand(52, 0.55, 26);
+    eraseBand(88, 0.38, 34);
+    ctx.drawImage(tmp, SAT_X0, SAT_Z0, SAT_SIZE, SAT_SIZE);
+    tex.needsUpdate = true;
+    window.__groundSat = 'drawn';
+  };
+  img.src = groundSatelliteUrl;
   return tex;
 }
 
@@ -238,7 +288,7 @@ function exteriorTrees(scene, landscape, outskirts) {
     if(treeItems.length){
       for(const [species,filter] of [['camphor',t=>t._s!==1],['cedar',t=>t._s===1]]){
         // 先按随机序列定树种标记，保证每个 chunk 的划分稳定
-        const items=[]; for(const t of treeItems){ if(t._s===undefined) t._s=rand()<0.24?1:0; if(filter(t)) items.push(t); }
+        const items=[]; for(const t of treeItems){ if(t._s===undefined) t._s=rand()<0.12?1:0; if(filter(t)) items.push(t); }
         if(!items.length) continue;
         const geo=lib.lite[species];
         const wood=new THREE.InstancedMesh(geo.wood,lib.matWood,items.length);

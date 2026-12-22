@@ -59,7 +59,8 @@ function offsetFrame(wall) {
 }
 const offsetPoint = (frame, i, d) => [frame.pts[i][0] + frame.out[i][0] * d, frame.pts[i][1] + frame.out[i][1] * d];
 
-const SPECIES = ['camphor', 'camphor', 'camphor', 'camphor', 'camphor', 'camphor', 'plane', 'plane', 'ginkgo', 'osmanthus', 'cedar'];
+// 行道树 / 墙外绿带只用圆冠、展开型的行道树种，不再混尖塔形雪松（雪松成排种在街边不真实）
+const SPECIES = ['camphor', 'camphor', 'camphor', 'camphor', 'camphor', 'camphor', 'camphor', 'plane', 'plane', 'plane', 'ginkgo', 'osmanthus'];
 // 与 Surroundings 的校外树同款：轻量变体（木质部 + 叶簇 + 实心内冠）按树种实例化
 function instanceTrees(group, items, rand) {
   const lib = getTreeLibrary();
