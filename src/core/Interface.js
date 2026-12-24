@@ -47,11 +47,19 @@ export class Interface {
     full.hidden=!document.fullscreenEnabled;
     full.onclick=async()=>{
       try {
-        if(document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
+        if(document.fullscreenElement){await document.exitFullscreen();return;}
+        await document.documentElement.requestFullscreen();
+        // 手机端进入全屏后尝试锁定横屏：Android Chrome 有效，iOS Safari 等不支持则静默保持普通全屏
+        if(this.app.coarse&&screen.orientation?.lock){
+          try{await screen.orientation.lock('landscape');}catch{}
+        }
       } catch {this.notify('当前窗口暂不支持全屏');}
     };
-    document.addEventListener('fullscreenchange',()=>{full.title=full.ariaLabel=document.fullscreenElement?'退出全屏':'全屏';});
+    document.addEventListener('fullscreenchange',()=>{
+      const on=!!document.fullscreenElement;
+      full.title=full.ariaLabel=on?'退出全屏':'全屏';
+      if(!on)try{screen.orientation?.unlock?.();}catch{}
+    });
     byId('info-close').onclick=()=>app.hideInfoCard();
     byId('focus').onclick=()=>{this.clearRoute();app.focus();};
     byId('directions').onclick=()=>{
